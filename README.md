@@ -1,4 +1,4 @@
-# FR Pit Repair 0.5.0 (wersja testowa)
+# FR Pit Repair 0.6.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -30,6 +30,29 @@ W swoim boksie przytrzymaj „Pracę”, a otworzy się lista. Działa także w 
 - **Paliwo**: wybierasz litry (strzałki po 1 L, spacja po 5 L), a potem tankujesz, trzymając „Pracę”.
 
 Strzałki góra/dół wybierają wiersz, lewo/prawo zmieniają wartość. Na kierownicy wiersz wybierają „Poprzednia” i „Następna”, a wartość zmienia „Akcja”. W VR patrzysz na wiersz albo używasz gałki.
+
+Przy każdej pozycji jest szacowany czas, a przy „Zacznij” suma. Gdy zostawiasz uszkodzenie, lista mówi, jaki będzie skutek.
+
+## Skutki tego, co zostawisz
+
+- **Luźne koło**: ściąga na bok i wydłuża hamowanie, coraz mocniej z każdym metrem, w końcu odpada.
+- **Krzywy spojler**: mniej przyczepności z tyłu, im szybciej, tym bardziej.
+- **Pęknięta szyba**: rysy i lekkie zmatowienie w kabinie, także w VR.
+- **Wahacz, nadwozie, silnik, przebita opona**: skutki liczy sama gra.
+
+## Pomoc kolegi
+
+Kierowca z tego samego zespołu (nazwa zespołu na liście startowej serwera) może pomagać, gdy stoi w alei serwisowej, a jego auto nie wymaga naprawy. Widzi napis „Przytrzymaj SPACJA, żeby pomagać”. Dopóki trzyma, odkręcanie, przykręcanie i tankowanie u kolegi idzie o 60% szybciej.
+
+## Co widzą inni
+
+Nad naprawianym autem wisi napis, co się dzieje i od jak dawna. Słychać klucz, a zdjęte koła znikają. Po naprawie na czacie jest podsumowanie z czasami.
+
+## Tabela najszybszych napraw
+
+Osobno dla koła, koła z wahaczem, zderzaków, boków, spojlera i szyby, oraz osobno dla napraw z pomocą kolegi. Koło z choć jedną źle dokręconą nakrętką się nie liczy.
+
+Tabela jest w nowym czacie CSP: ikona żarówki, **FR Pit Repair: najszybsze naprawy**. Przycisk **Kopiuj tabelę na Discorda** wkłada ją do schowka. Każdy kierowca ma u siebie kopię, a gry uzupełniają je między sobą, więc nie trzeba żadnej bazy. Każdy serwer (adres i port) ma własną tabelę.
 
 ## Sterowanie
 
@@ -75,13 +98,21 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują, a szybkie menu pit stopu jest wyłączone |
 | `FUEL_LPS` | `3` | litry na sekundę przy tankowaniu |
 | `FUEL_SIDE` | `R` | strona wlewu: `L` albo `R` |
+| `EFFECTS` | `1` | `1` = nienaprawione uszkodzenia przeszkadzają w jeździe |
+| `HELP` | `TEAM` | kto może pomagać: `TEAM`, `ALL` (każdy) albo `OFF` |
+| `HELP_SPEED` | `0.6` | o ile szybciej idzie praca z pomocnikiem (0.6 = 60%) |
+| `SHOW_OTHERS` | `1` | `1` = inni widzą i słyszą naprawę |
+| `CHAT` | `1` | `1` = podsumowanie naprawy na czacie |
+| `RECORDS` | `1` | `1` = tabela najszybszych napraw |
+| `RECORDS_SEASON` | `1` | zmień numer, żeby zacząć tabelę od zera |
+| `SOUNDS` | `1` | `1` = dźwięki |
 | `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne w panelu sterowania |
 
 ## Lista do sprawdzenia w grze
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.5.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.6.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -95,6 +126,11 @@ Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu
 - [ ] Pęknięta przednia szyba jest na liście i po wymianie jest cała.
 - [ ] Spojler schodzi po „Rozbij tył” i wraca.
 - [ ] Tankowanie dolewa wybraną liczbę litrów, a mechanicy gry nie tankują.
+- [ ] Słychać klucz, podnośnik i tankowanie, głośność jest dobra.
+- [ ] Drugi gracz widzi napis nad autem i słyszy naprawę, a zdjęte koło u niego znika.
+- [ ] Kolega z zespołu może pomagać, a naprawa idzie wtedy szybciej.
+- [ ] Rekord pojawia się w tabeli u obu graczy i zostaje po ponownym wejściu na serwer.
+- [ ] Rysy na szybie wyglądają dobrze z kabiny.
 - [ ] Prawdziwa kraksa: zawieszenie jest naprawione, auto jedzie prosto.
 - [ ] Zwykły pit stop (paliwo, opony) nie naprawia nadwozia.
 - [ ] Podpowiedź zmienia się po użyciu pada, kierownicy i myszy.
@@ -106,13 +142,14 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
-- Inni kierowcy nie widzą zdejmowanych części.
+- Inni kierowcy widzą brak koła, ale nie widzą zdjętych zderzaków ani części leżących obok auta.
 - Zawieszenie naprawiane jest osobno dla każdego koła. Gdy gra tego nie przyjmie, skrypt przywraca całe auto, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
 - Szybę można wymienić tylko w autach, których model ma pęknięcia przedniej szyby (np. MX-5, AMG GT3, RSS Shadow V8; Supercars Gen3 i stock cary ich nie mają).
 - Opis CSP mówi, że położenie dłoni w VR jest dokładne tylko na sprzęcie Oculus. Na innych goglach wybieraj śruby wzrokiem.
 
 ## Zmiany
 
+- **0.6.0**: skutki uszkodzeń, które zostawisz; czas przy każdej pracy; dźwięki; inni widzą i słyszą naprawę; pomoc kolegi z zespołu; tabela najszybszych napraw z kopiowaniem na Discorda.
 - **0.5.0**: lista prac z wyborem, co naprawić, a co zostawić; nowe koła z wybraną mieszanką albo stare; wymiana pękniętej przedniej szyby i spojlera; ręczne tankowanie; skrypt sam rozpoznaje zderzaki i dobiera cięcie do auta (sprawdzone na modelach 11 aut).
 - **0.4.1**: skrypt znajduje zderzak w modelu auta (0.3.0 odrzucał wszystkie części po nazwach); luźne koło można dokręcić w boksie, zanim odpadnie.
 - **0.4.0**: działający podnośnik, obowiązkowy przed zdjęciem koła; nowy, pewniejszy sposób zdejmowania zderzaka (w 0.3.0 zostawał na aucie).

@@ -59,12 +59,12 @@ local function boot(opt)
   end
   E.lift = 0; E.liftV = 0; E.push = {}
   local body = mk(function(p) return vec3(p.x, p.y + E.lift, p.z) end)
-  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, maxFuel = 60, compoundIndex = 1, speedKmh = 0, speedMs = 0,
+  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, maxFuel = 60, compoundIndex = 1, sessionID = 4, index = 0, speedKmh = 0, speedMs = 0,
     isInPit = false, isInPitlane = false, isRefueling = false, isChangingTyres = false, isRepairing = false, enginePosition = 1,
     aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = body, worldToLocal = mk(function(p) return vec3(p.x, p.y - E.lift, p.z) end) }
   function body:clone() local l = E.lift; return mk(function(p) return vec3(p.x, p.y + l, p.z) end) end
   E.sim = { isVRConnected = opt.vr or false, isOpenVRMode = false, isOpenXRMode = false, isReplayActive = false, isPaused = false, raceSessionType = 3,
-    windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
+    carsCount = 3, cameraMode = 0, windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
     { active = true, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } } } }
   -- model auta jak w Peugeocie 106: ukrywanie węzła nic nie daje, liczą się siatki; zderzak jest częścią karoserii
@@ -139,7 +139,7 @@ local function boot(opt)
     return s
   end
   local function ref() return nodeSet('ROOT') end
-  ac = { getSim = function() return E.sim end, getCar = function() return E.car end, storage = function(d) return d end, log = function() end,
+  ac = nil; ac = { getSim = function() return E.sim end, getCar = function() return E.car end, storage = function(d) for k, v in pairs(opt.saved or {}) do d[k] = v end; E.saved = d; return d end, log = function() end,
     ControlButton = function(id) local b = {}; E.btn[id:match('/(.*)')] = b
       function b:configured() return b.name ~= nil end; function b:down() return b.on or false end; function b:boundTo() return b.name end
       function b:control() end; return b end,
@@ -148,6 +148,21 @@ local function boot(opt)
     getVR = function() return E.vr end, setVRHandBusy = call('busy'), setVRHandVibration = call('vib'), setMessage = call('msg'),
     grabCamera = function() E.cam = { transform = {}, dispose = function(c) c.dead = true end }; return E.cam end, findNodes = ref,
     onOnlineWelcome = function(f) E.welcome = f end, onSessionStart = function(f) E.session = f end, onCarJumped = function(_, f) E.jumped = f end, onRelease = function(f) E.release = f end }
+  -- sieć: E.net.<nazwa> = { cb, sent }; drugi gracz ma indeks 1
+  E.net, E.chat, E.sounds, E.others = {}, {}, {}, {}
+  ac.SharedNamespace = { ServerScript = 's' }
+  ac.StructItem = setmetatable({ key = function(k) return k end }, { __index = function() return function() return 0 end end })
+  ac.OnlineEvent = function(layout, cb) local e = { cb = cb, sent = {} }; E.net[layout.key:match('^frpr_(%a+)')] = e
+    return function(d) local c = {}; for k, v in pairs(d) do c[k] = v end; e.sent[#e.sent + 1] = c; return opt.mute ~= true end end
+  ac.getCar = function(i) if i == 0 then return E.car end return E.others[i] end
+  ac.getDriverName = function(i) return i == 0 and 'Maciej Żółw' or E.others[i] and E.others[i].driver end
+  ac.getDriverTeam = function(i) return i == 0 and 'FR' or E.others[i] and E.others[i].team end
+  ac.getCarName = function() return 'Mazda MX-5 Cup' end; ac.getServerName = function() return 'FR TEST' end
+  ac.sendChatMessage = function(m) E.chat[#E.chat + 1] = m; return true end; ac.setClipboardText = function(x) E.clip = x; return true end
+  ac.CameraMode = { Cockpit = 0 }
+  ac.AudioEvent = { fromFile = function(p) local a = { name = p.filename:match('([%w]+)%.wav'), loop = p.loop }; E.sounds[#E.sounds + 1] = a
+    function a:setPosition(q) assert(q.x); a.pos = q end; function a:start() a.on = true end; function a:dispose() a.on, a.dead = false, true end; return a end }
+  web = { loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
   physics = {}
   for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
@@ -165,13 +180,13 @@ local function boot(opt)
   ac.VertexBuffer = function(n) local b = buffer(n); for i = 0, n - 1 do b.raw[i] = {} end return b end
   setTimeout = function(f, d) E.timers[#E.timers + 1] = { E.t + d, f } end
   render = { BlendMode = {}, DepthMode = {}, CullMode = {}, setBlendMode = function() end, setDepthMode = function() end, setCullMode = function() end,
-    circle = function() end, shaderedQuad = function(q) assert(q.textures.txPanel); E.quads = E.quads + 1 end,
+    circle = function() end, quad = function(a, b, c, d) assert(a.x and b.x and c.x and d.x); E.lines = (E.lines or 0) + 1 end, shaderedQuad = function(q) assert(q.textures.txPanel); E.quads = E.quads + 1 end,
     createMouseRay = function() return { sphere = function(_, c, r) return E.ray and c:distance(E.ray) < r and 1 or -1 end } end }
   ui = { KeyIndex = { Space = 'sp', Left = 'l', Right = 'r', Up = 'u', Down = 'd', Back = 'bk', T = 't' }, Icons = {}, OnlineExtraFlags = {}, WindowFlags = {},
     measureDWriteText = function(t, s) return vec2(#t * s * 0.5, s * 1.3) end, dwriteDrawText = function(t) E.text[#E.text + 1] = t end, drawRectFilled = function() end,
     pushDWriteFont = function() end, popDWriteFont = function() end, separator = function() end, text = function() end, textWrapped = function() end, button = function(t) return E.click == t end,
-    ExtraCanvas = function() return { clear = function() end, mipsUpdate = function() end, update = function(_, f) f() end } end,
-    registerOnlineExtra = function(_, _, _, f) E.panel = f end }
+    ExtraCanvas = function() return { clear = function() end, mipsUpdate = function() end, dispose = function() end, update = function(_, f) f() end } end,
+    registerOnlineExtra = function(_, n, _, f) if n:find('sterowanie') or n:find('controls') then E.panel = f else E.table = f end end }
   script = {}
   dofile('fr_pit_repair.lua')
   local set = opt.cfg or {}
@@ -358,7 +373,7 @@ boot(); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('me
 boot({ cfg = { MANUAL_PIT = 0 } }); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('wyłączone: mechanicy tankują', E.car.fuel == 40)
 -- przednia szyba
 local function crack(mesh, node) boot(); E.nodes[#E.nodes + 1] = { 'CRACK', { 'DAMAGE_GLASS_CENTER_1' }, vec3(), { vec3(-0.6, 0.85, 0.7), vec3(0.6, 0.85, 0.7), vec3(0, 1.1, 0.2) }, { 0, 1, 2 }, 1, hide = mesh }; E.nodeOn = node end
-crack(true); run(1.5); crash(60); check('szyba cała', not shown('szyba')); E.vis.CRACK = true; run(0.1); park(); check('pęknięta szyba', shown('szyba')); start(); seen = robot(function(v) E.keys.sp = v end); run(1); check('szyba wymieniona', E.vis.CRACK == false); run(2); check('nie pyta o szybę', not shown('szyba'))
+crack(true); run(1.5); crash(60); check('szyba cała', not shown('szyba')); E.vis.CRACK = true; run(0.1); park(); check('pęknięta szyba', shown('szyba')); start(); seen = robot(function(v) E.keys.sp = v end); run(1); check('szyba wymieniona', E.vis.CRACK == false); run(8); check('nie pyta o szybę', not shown('szyba'))
 crack(true); run(1.5); crash(60); E.vis.CRACK = true; run(0.1); park(); open(); check('szyba w planie', toRow('Przednia szyba')); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end; press('sp'); robot(function(v) E.keys.sp = v end); E.vis.CRACK = false; run(0.2); check('zostawiona szyba dalej pęknięta', E.vis.CRACK == true)
 crack(false); run(1.5); crash(30); park(); check('stan nieczytelny: słabe uderzenie', not shown('szyba')); crack(false); run(1.5); crash(60); park(); check('stan nieczytelny: mocne uderzenie', shown('szyba'))
 -- spojler
@@ -379,8 +394,67 @@ for _, o in ipairs({ { stubborn = true }, { old = true } }) do
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; E.calls = {}; run(0.2); local off; for _, c in ipairs(E.calls) do if c[1] == 'offsetUserSteering' then off = c[2] end end; check('drugi wahacz dalej krzywy', off and math.abs(off) > 0.01)
 end
 -- mysz i kierownica w liście
-boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960, 1080 - 400 + 58 + 38 + 10); run(0.1); check('mysz wskazuje wiersz', MARK():find('Nadwozie: przód') ~= nil and shown('Kliknij wiersz')); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.05); check('kliknięcie zmienia', MARK():find('zostaw') ~= nil)
+boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960, 1080 - 432 + 58 + 38 + 10); run(0.1); check('mysz wskazuje wiersz', MARK():find('Nadwozie: przód') ~= nil and shown('Kliknij wiersz')); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.05); check('kliknięcie zmienia', MARK():find('zostaw') ~= nil)
 boot(); crash(60); E.btn.Action.name, E.btn['Next bolt'].name = 'Button 5', 'Button 6'; park(); E.btn.Action.on = true; run(0.7); E.btn.Action.on = false; run(0.1); E.btn['Next bolt'].on = true; run(0.05); E.btn['Next bolt'].on = false; run(0.05); check('kierownica: następny wiersz', MARK and MARK():find('Nadwozie: przód') ~= nil)
+
+-- 11. dźwięki
+local function heard(n) for _, a in ipairs(E.sounds) do if a.name == n then return a end end end
+boot(); crash(60); park(); start(); E.keys.sp = true; run(0.3); check('klucz słychać w pętli', heard('ratchet') and heard('ratchet').loop and heard('ratchet').on); E.keys.sp = nil; run(0.1); check('cisza po puszczeniu', heard('ratchet').dead)
+robot(function(v) E.keys.sp = v end); check('zderzak i koniec', heard('off') and heard('on') and heard('click') and heard('done')); run(2); do local n = 0; for _, a in ipairs(E.sounds) do if a.on then n = n + 1 end end check('nic nie gra po naprawie', n == 0) end
+check('adres dźwięków', E.zip:find('sounds_v1.zip') ~= nil); boot({ nosound = true }); crash(60); park(); start(); key(1, 0.3); check('bez dźwięków też działa', #E.sounds == 0)
+
+-- 12. czasy na liście i skutki
+boot(); crash(60, 0.5); park(); open(); check('czas całości', E.text[4]:find('prace: 2, ok. 0:%d%d') ~= nil); local whole = E.text[4]; toRow('Nadwozie'); press('r'); check('skutek widoczny', shown('gorsza aerodynamika')); for _ = 1, 20 do press('u'); if shown('1/') then break end end; check('krócej bez zderzaka', E.text[4] < whole and E.text[4]:find('prace: 1') ~= nil)
+do local st = L.tagJobs(L.buildSteps({ susp = { [0] = 0, 1, 0, 0 }, lost = {}, body = {} }, cfg, { wheel = { [2] = 1 }, arm = { [1] = true }, zone = { [0] = true, [2] = true }, wing = true, glass = true, fuel = 9 }, function(id) return id ~= 'z2' end, nil, 1)); local j = {}; for _, s in ipairs(st) do if s.first then j[#j + 1] = s.job or '-' end end
+  check('nazwy prac: ' .. table.concat(j, ','), table.concat(j, ',') == 'arm,wheel,front,side,wing,glass,-'); check('szacowany czas', L.estimate(st, cfg) > 60 and L.estimate(st, cfg) < 120) end
+-- luźne koło: skutki rosną z drogą
+boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); run(3); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 120, 33
+local function gripOf(i) local v = 0; for _, c in ipairs(E.calls) do if c[1] == 'setGripDecrease' and c[3] == i then v = c[4] end end return v end
+run(8); local g1 = gripOf(1); run(25); check('luźne koło coraz gorzej: ' .. g1 .. ' ' .. gripOf(1), g1 > 0.01 and gripOf(1) > g1 * 2 and gripOf(0) == 0); run(20); check('odpadło', gripOf(1) == 0.85)
+park(); robot(function(v) E.keys.sp = v end); run(2); check('przyczepność wraca', gripOf(1) == 0)
+
+-- 13. tabela
+do
+  local list = {}; for i = 1, 7 do L.recPut(list, { j = 1, ms = 20000 + i * 100, day = 1, name = 'K' .. i, car = 'A' }) end; check('najlepszych pięciu', #list == 5)
+  check('gorszy czas tego samego', L.recPut(list, { j = 1, ms = 99999, day = 1, name = 'K1', car = 'A' }) == nil); check('lepszy na pierwsze', L.recPut(list, { j = 1, ms = 15000, day = 1, name = 'K3', car = 'A' }) == 1 and #list == 5)
+  check('za wolny', L.recPut(list, { j = 1, ms = 50000, day = 1, name = 'X', car = 'A' }) == nil and #list == 5); check('nierealny czas', L.recPut(list, { j = 1, ms = 200, day = 1, name = 'X', car = 'A' }) == nil)
+  L.recPut(list, { j = 23, ms = 30000, day = 1, name = 'Żółw', car = 'B' }); local back = L.recDecode(L.recEncode(list)); check('zapis i odczyt', L.recEncode(back) == L.recEncode(list) and #back == 6)
+  check('nazwa ucięta między literami', L.cut8('ąąąąą', 5) == 'ąą' and L.cut8('a~b|c', 20) == 'a b c')
+  local big = {}; for j = 1, 7 do for h = 0, 20, 20 do for i = 1, 5 do L.recPut(big, { j = j + h, ms = 20000 + i, day = 1, name = 'Bardzo Długie Nazwisko ' .. i, car = 'Bardzo długa nazwa auta wyścigowego' }) end end end
+  local txt = L.recText(big, function(k) return L.TEXT.PL[k] end, 'Najszybsze naprawy'); check('mieści się na Discordzie: ' .. #txt, #txt < 2000 and txt:find('Koło z wahaczem', 1, true) ~= nil and select(2, txt:gsub('```', '')) == 2)
+end
+boot(); run(1); crash(60); park(); robot(function(v) E.keys.sp = v end); run(1); check('rekord', shown('Przedni zderzak: 0:') and shown('nowy rekord serwera')); check('zapisany', E.saved.rec:find('^3~%d+~%d+~Maciej Żółw~Mazda MX%-5 Cup$') ~= nil); check('czat', #E.chat == 1 and E.chat[1]:find('Naprawa: przód 0:') ~= nil)
+check('wysłany innym', #E.net.rec.sent == 1 and E.net.rec.sent[1].job == 3); E.click = 'Kopiuj tabelę na Discorda'; E.table(); E.click = nil; check('kopiowanie', E.clip and E.clip:find('FR TEST', 1, true) ~= nil and E.clip:find('1. 0:', 1, true) ~= nil); if SHOW then print(E.clip) end
+local savedRec = E.saved.rec; boot({ saved = { rec = savedRec, season = 1 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('tabela po ponownym wejściu', E.clip and E.clip:find('Żółw', 1, true) ~= nil)
+boot({ saved = { rec = savedRec, season = 1 }, cfg = { RECORDS_SEASON = 2 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('nowy sezon od zera', E.clip == nil)
+-- źle dokręcone koło nie daje rekordu
+boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); check('byle jak: bez rekordu', E.saved.rec == '')
+
+-- 14. inni gracze
+local function friend(team, pit) E.others[1] = { index = 1, sessionID = 7, isConnected = true, isInPitlane = pit ~= false, driver = 'Jan Kowalski', team = team, position = vec3(5, 0, 5) }; return E.others[1] end
+boot({ saved = { rec = savedRec, season = 1 } }); local jan = friend('FR'); run(6); check('pyta o tabelę', #E.net.hello.sent == 1 and E.net.hello.sent[1].to == 7)
+E.net.rec.cb(jan, { season = 1, job = 1, ms = 18000, day = 1, name = 'Jan Kowalski', car = 'Camaro' }); check('dopisuje cudzy rekord', E.saved.rec:find('Jan Kowalski', 1, true) ~= nil); E.net.rec.cb(jan, { season = 9, job = 1, ms = 1800, day = 1, name = 'Inny', car = 'Camaro' }); check('inny sezon pominięty', not E.saved.rec:find('Inny', 1, true))
+E.net.hello.cb(jan, { season = 1, to = 4, back = 0, digest = 1 }); run(3); check('oddaje swoje wpisy', #E.net.rec.sent == 2 and E.net.hello.sent[#E.net.hello.sent].back == 1); E.net.hello.cb(jan, { season = 1, to = 4, back = 0, digest = L.digest(E.saved.rec) }); run(2); check('te same tabele: cisza', #E.net.rec.sent == 2)
+-- widać i słychać cudzą naprawę
+E.net.status.cb(jan, { state = 1, step = L.STEP_NO.nutsOff, idx = 1, at = 3, total = 10, act = 1, wheels = 2, secs = 12 }); E.quads = 0; local saw = run(1, function() return shown('Jan Kowalski') and shown('wymienia koło') end); run(1); check('napis nad autem', saw and E.quads > 0 and heard('ratchet') and heard('ratchet').pos.x == 5); check('koło znika u innego', E.vis.TYRE_RF == false and E.vis.TYRE_LF ~= false)
+E.net.status.cb(jan, { state = 0, step = 0, idx = 0, at = 0, total = 0, act = 0, wheels = 0, secs = 0 }); run(0.1); check('po naprawie wraca', E.vis.TYRE_RF == true and heard('ratchet').dead and not shown('wymienia koło'))
+E.net.status.cb(jan, { state = 1, step = 4, idx = 0, at = 3, total = 10, act = 1, wheels = 1, secs = 12 }); run(1); check('schowane', E.vis.TYRE_LF == false); run(7); check('gdy zerwie połączenie, koło wraca', E.vis.TYRE_LF == true)
+-- pomagam koledze
+boot(); jan = friend('FR'); park(); run(13); local work = { state = 1, step = L.STEP_NO.boltsOff, idx = 0, at = 1, total = 4, act = 0, wheels = 0, secs = 3 }; E.net.status.cb(jan, work); run(0.1); check('propozycja pomocy', shown('Jan Kowalski: naprawia nadwozie (przód)') and shown(', żeby pomagać') and shown('SPACJA'))
+E.keys.sp = true; run(1); check('pomagam', shown('Pomagasz') and #E.net.help.sent >= 2 and E.net.help.sent[1].to == 7); E.keys.sp = nil; run(0.1); check('lista się nie otworzyła', not shown('Co robisz')); press('r'); check('strzałka otwiera moją listę', shown('Co robisz'))
+boot(); jan = friend('Inny zespół'); park(); run(13); E.net.status.cb(jan, work); run(0.1); check('inny zespół: bez pomocy', not shown('żeby pomagać')); boot({ cfg = { HELP = 'all' } }); jan = friend(''); park(); run(13); E.net.status.cb(jan, work); run(0.1); check('HELP = ALL', shown('żeby pomagać'))
+boot(); jan = friend('FR'); crash(60); park(); E.net.status.cb(jan, work); run(0.1); check('najpierw własne auto', not shown('żeby pomagać') and shown('otworzyć listę prac'))
+-- kolega pomaga mnie
+local function bolts(help) boot(); jan = friend('FR', help ~= 'daleko'); crash(60); park(); start(); E.keys.sp = true; local t = 0; run(5, function() if help then E.net.help.cb(jan, { to = 4 }) end; t = t + 0.02; return shown('przód  1/4') end); E.keys.sp = nil; return t end
+local solo, both = bolts(), bolts(true); check(string.format('z pomocą szybciej: %.2f %.2f', solo, both), math.abs(solo / both - 1.6) < 0.12); check('widać kto pomaga', shown('Pomaga: Jan Kowalski')); check('pomoc spoza boksu nie działa', math.abs(bolts('daleko') - solo) < 0.03)
+bolts(true); robot(function(v) E.keys.sp = v end); check('rekord z pomocą osobno', E.saved.rec:find('^23~') ~= nil)
+check('meldunki', #E.net.status.sent > 3 and E.net.status.sent[1].state == 1); run(3); check('koniec meldunków', E.net.status.sent[#E.net.status.sent].state == 0)
+-- serwer odrzuca wiadomości: nic się nie psuje
+boot({ mute = true, saved = { rec = savedRec, season = 1 } }); friend('FR'); crash(60, 0.5); park(); robot(function(v) E.keys.sp = v end); run(5); check('bez sieci działa', E.car.damage[0] == 0)
+-- pęknięta szyba z kabiny
+crack(true); run(1.5); crash(60); E.lines = 0; run(0.02); check('cała szyba: bez rys', E.lines == 0); E.vis.CRACK = true; run(0.1); check('rysy z kabiny: ' .. E.lines, E.lines > 60); E.sim.cameraMode = 1; run(0.05); E.lines = 0; run(0.02); check('z zewnątrz bez rys', E.lines == 0)
+-- krzywy spojler
+boot(); E.car.speedKmh = 200; run(0.1)
 
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
@@ -400,5 +474,9 @@ if DRAW then -- podgląd panelu do obrazka
   E.btn.Action.on = true; run(1.15); shot('c'); E.btn.Action.on = false; run(0.05); shot('d')
   E.ray = vec3(-0.96, 0.3, 1.36); E.ui.mouseDelta = vec2(1, 0); run(1.6); shot('e')
 end
+if DRAW then local function shot2(n) DRAW('new', n); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
+  ui.dwriteDrawText = function(t, s, p, col) DRAW('text', t, s, p.x, p.y, col.r, col.g, col.b) end; ui.drawRectFilled = function(p, q, col) DRAW('rect', p.x, p.y, q.x, q.y, col.r, col.g, col.b, col.mult) end; ui.measureDWriteText = function(t, s) return vec2(MEASURE(t, s), s * 1.3) end
+  script.drawUI(); ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText = a, b, c end
+  boot(); friend('FR'); park(); run(13); E.net.status.cb(E.others[1], work); run(0.1); shot2('h1'); bolts(true); shot2('h2') end
 print(string.format('%d OK, %d błędów', pass, fail))
 assert(fail == 0)

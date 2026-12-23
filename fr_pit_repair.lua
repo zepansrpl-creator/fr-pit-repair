@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.5.0'
+local VERSION = '0.6.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -40,6 +40,15 @@ L.DEFAULTS = {
   MANUAL_PIT = 1,          -- 1 = mechanicy gry nie tankują, kierowca robi to sam
   FUEL_LPS = 3,            -- litry na sekundę przy ręcznym tankowaniu
   FUEL_SIDE = 'R',         -- strona wlewu: L albo R
+  EFFECTS = 1,             -- 1 = to, czego kierowca nie naprawi, przeszkadza w jeździe
+  HELP = 'TEAM',           -- kto może pomagać: TEAM = ta sama nazwa zespołu, ALL = każdy, OFF = nikt
+  HELP_SPEED = 0.6,        -- o ile szybciej idzie praca z pomocnikiem (0.6 = o 60%)
+  SHOW_OTHERS = 1,         -- 1 = inni widzą i słyszą naprawę
+  CHAT = 1,                -- 1 = podsumowanie naprawy na czacie
+  RECORDS = 1,             -- 1 = tabela najszybszych napraw
+  RECORDS_SEASON = 1,      -- zmień numer, żeby zacząć tabelę od zera
+  SOUNDS = 1,              -- 1 = dźwięki
+  SOUNDS_URL = 'https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/sounds_v1.zip',
   TEST_MODE = 0,           -- 1 = przyciski symulacji kraksy w panelu
 }
 
@@ -55,6 +64,9 @@ function L.readConfig(get)
   c.NUTS = math.max(1, math.min(8, math.floor(c.NUTS)))
   c.JACK_PUMPS = math.max(1, math.min(20, math.floor(c.JACK_PUMPS)))
   c.JACK_LIFT_M = math.max(0.02, math.min(0.2, c.JACK_LIFT_M))
+  c.HELP = tostring(c.HELP):upper()
+  c.HELP_SPEED = math.max(0, math.min(3, c.HELP_SPEED))
+  c.RECORDS_SEASON = math.max(0, math.min(30000, math.floor(c.RECORDS_SEASON)))
   c.TAPE_KEEPS = math.max(0, math.min(1, c.TAPE_KEEPS))
   return c
 end
@@ -83,7 +95,15 @@ L.TEXT = {
     wheelOnNew = 'Załóż nowe koło: %s', wheelOnOld = 'Załóż stare koło',
     wingOff = 'Odkręć spojler', wingOut = 'Zdejmij spojler', wingIn = 'Załóż nowy spojler', wingOn = 'Przykręć spojler',
     sealOff = 'Przetnij klej szyby', glassOut = 'Wyjmij pękniętą szybę', glassIn = 'Włóż nową szybę', sealOn = 'Wklej szybę',
-    capOff = 'Otwórz wlew paliwa', fuel = 'Tankuj', capOn = 'Zamknij wlew paliwa', fuelHold = 'Trzymaj {K}: tankowanie', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
+    capOff = 'Otwórz wlew paliwa', fuel = 'Tankuj', capOn = 'Zamknij wlew paliwa', fuelHold = 'Trzymaj {K}: tankowanie', about = 'ok. %s',
+    effZone = 'Jak zostawisz: gorsza aerodynamika', effArm = 'Jak zostawisz: auto ściąga na bok', effWing = 'Jak zostawisz: mniej przyczepności z tyłu przy dużej prędkości',
+    effGlass = 'Jak zostawisz: gorsza widoczność', effEngine = 'Jak zostawisz: słabszy silnik', effLoose = 'Jak zostawisz: ściąga, dłużej hamuje, koło może odpaść', effFlat = 'Jak zostawisz: jedziesz na przebitej oponie',
+    pull = 'Luźne koło: auto ściąga i dłużej hamuje', helpHead = '%s: %s', helpAct = 'Przytrzymaj {K}, żeby pomagać', helpWork = 'Pomagasz, trzymaj {K}', helpMenu = '{K}: lista prac twojego auta', helped = 'Pomaga: %s',
+    job1 = 'wymienia koło', job2 = 'wymienia wahacz', job3 = 'naprawia nadwozie', job4 = 'wymienia spojler', job5 = 'wymienia szybę', job6 = 'naprawia silnik', job7 = 'tankuje',
+    recTitle = 'Najszybsze naprawy', recCopy = 'Kopiuj tabelę na Discorda', recCopied = 'Tabela skopiowana, wklej ją na Discordzie', recNone = 'Jeszcze nikt nic nie wymienił.', recHelp = 'z pomocą kolegi',
+    recNew = '%s: %s, nowy rekord serwera!', recTime = '%s: %s', recPlace = '%s: %s, %d. miejsce w tabeli',
+    r_wheel = 'Koło', r_arm = 'Koło z wahaczem', r_front = 'Przedni zderzak', r_rear = 'Tylny zderzak', r_side = 'Bok auta', r_wing = 'Spojler', r_glass = 'Przednia szyba',
+    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
@@ -111,7 +131,15 @@ L.TEXT = {
     wheelOnNew = 'Fit the new wheel: %s', wheelOnOld = 'Refit the old wheel',
     wingOff = 'Undo the rear wing', wingOut = 'Take the wing off', wingIn = 'Fit the new wing', wingOn = 'Bolt the wing on',
     sealOff = 'Cut the windscreen seal', glassOut = 'Take the cracked glass out', glassIn = 'Fit the new windscreen', sealOn = 'Glue the windscreen in',
-    capOff = 'Open the fuel cap', fuel = 'Refuel', capOn = 'Close the fuel cap', fuelHold = 'Hold {K}: refuelling', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
+    capOff = 'Open the fuel cap', fuel = 'Refuel', capOn = 'Close the fuel cap', fuelHold = 'Hold {K}: refuelling', about = 'about %s',
+    effZone = 'If you leave it: worse aerodynamics', effArm = 'If you leave it: the car pulls to one side', effWing = 'If you leave it: less rear grip at high speed',
+    effGlass = 'If you leave it: poor visibility', effEngine = 'If you leave it: less power', effLoose = 'If you leave it: pulls, brakes later, the wheel may come off', effFlat = 'If you leave it: you drive on a flat tyre',
+    pull = 'Loose wheel: the car pulls and brakes later', helpHead = '%s: %s', helpAct = 'Hold {K} to help', helpWork = 'You are helping, hold {K}', helpMenu = '{K}: job list for your own car', helped = 'Helping: %s',
+    job1 = 'changing a wheel', job2 = 'replacing a suspension arm', job3 = 'repairing bodywork', job4 = 'replacing the rear wing', job5 = 'replacing the windscreen', job6 = 'repairing the engine', job7 = 'refuelling',
+    recTitle = 'Fastest repairs', recCopy = 'Copy the table for Discord', recCopied = 'Table copied, paste it on Discord', recNone = 'Nobody has replaced anything yet.', recHelp = 'with a team-mate',
+    recNew = '%s: %s, new server record!', recTime = '%s: %s', recPlace = '%s: %s, no. %d in the table',
+    r_wheel = 'Wheel', r_arm = 'Wheel with arm', r_front = 'Front bumper', r_rear = 'Rear bumper', r_side = 'Side panel', r_wing = 'Rear wing', r_glass = 'Windscreen',
+    chat = 'Repair: %s. Total %s', volume = 'Volume', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
@@ -215,6 +243,180 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
     add('capOn', 'fuel', 0, 'tap', 1)
   end
   return s
+end
+
+-- Zaznacza, które kroki tworzą jedną pracę: s.first, s.last, s.job (nazwa w tabeli rekordów albo nil)
+function L.tagJobs(steps)
+  local i = 1
+  while steps[i] do
+    local j, has = i, {}
+    while steps[j] and steps[j].at == steps[i].at and steps[j].idx == steps[i].idx do has[steps[j].id] = true; j = j + 1 end
+    local job
+    if has.wheelOff then job = has.armOff and 'arm' or 'wheel'
+    elseif has.partOff then job = steps[i].idx == 0 and 'front' or steps[i].idx == 1 and 'rear' or nil
+    elseif has.panel and steps[i].idx > 1 then job = 'side'
+    elseif has.wingOut then job = 'wing'
+    elseif has.glassOut then job = 'glass' end
+    steps[i].first, steps[j - 1].last = true, true
+    for q = i, j - 1 do steps[q].job = job end
+    i = j
+  end
+  return steps
+end
+
+-- Ile mniej więcej potrwa praca (sekundy)
+function L.estimate(steps, cfg)
+  local t = 0
+  for _, s in ipairs(steps) do
+    if s.kind == 'tap' then t = t + 1
+    elseif s.kind == 'pump' then t = t + cfg.JACK_PUMPS * 0.35 + 1
+    elseif s.kind == 'hold' then t = t + s.n * (s.secs + 0.25)
+    elseif s.kind == 'torque' then t = t + s.n * 1.6
+    elseif s.kind == 'fuel' then t = t + s.litres / cfg.FUEL_LPS + 0.5 end
+  end
+  return t
+end
+
+-- Tabela najszybszych napraw ----------------------------------------------------------------------
+-- Wpis: { j = numer pracy (z pomocą kolegi + 20), ms, day, name, car }. Każda gra ma kopię i uzupełnia ją od innych.
+
+L.JOBS = { 'wheel', 'arm', 'front', 'rear', 'side', 'wing', 'glass' }
+L.TOP = 5
+
+function L.cut8(text, n) -- skraca do n bajtów, nie rozcinając polskich liter
+  text = tostring(text or ''):gsub('[%c~|]', ' ')
+  if #text <= n then return text end
+  while n > 0 and text:byte(n + 1) >= 128 and text:byte(n + 1) < 192 do n = n - 1 end
+  return text:sub(1, n)
+end
+
+-- Dokłada wpis; zwraca miejsce w tabeli albo nil, gdy nic się nie zmieniło
+function L.recPut(list, e)
+  if not L.JOBS[e.j % 20] or e.ms < 1500 or e.ms > 3600000 or e.name == '' then return nil end
+  for i, x in ipairs(list) do
+    if x.j == e.j and x.name == e.name then
+      if x.ms <= e.ms then return nil end
+      table.remove(list, i)
+      break
+    end
+  end
+  list[#list + 1] = e
+  table.sort(list, function(a, b) if a.j ~= b.j then return a.j < b.j end if a.ms ~= b.ms then return a.ms < b.ms end return a.name < b.name end)
+  local place, n = nil, 0
+  for i = 1, #list do
+    local x = list[i]
+    if x and x.j == e.j then
+      n = n + 1
+      if x == e then place = n end
+    end
+  end
+  if n > L.TOP then
+    for i = #list, 1, -1 do if list[i].j == e.j then table.remove(list, i); break end end
+    if place > L.TOP then return nil end
+  end
+  return place
+end
+
+function L.recEncode(list)
+  local t = {}
+  for i, x in ipairs(list) do t[i] = table.concat({ x.j, x.ms, x.day, x.name, x.car }, '~') end
+  return table.concat(t, '|')
+end
+
+function L.recDecode(text)
+  local list = {}
+  for part in tostring(text or ''):gmatch('[^|]+') do
+    local j, ms, day, name, car = part:match('^(%d+)~(%d+)~(%d+)~([^~]*)~([^~]*)$')
+    if j then L.recPut(list, { j = tonumber(j), ms = tonumber(ms), day = tonumber(day), name = name, car = car }) end
+  end
+  return list
+end
+
+function L.digest(text)
+  local h = 7
+  for i = 1, #text do h = (h * 31 + text:byte(i)) % 2147483647 end
+  return h
+end
+
+function L.fmtMs(ms) return string.format('%d:%04.1f', math.floor(ms / 60000), math.floor(ms % 60000 / 100) / 10) end
+
+-- Tekst do wklejenia na Discordzie (limit wiadomości to 2000 znaków)
+function L.recText(list, tr, title)
+  local function pad(x, n)
+    local len = select(2, x:gsub('[^\128-\191]', ''))
+    return x .. (' '):rep(math.max(0, n - len))
+  end
+  local text
+  for top = 3, 1, -1 do
+    local t, last, n = { '**' .. title .. '**', '```' }, nil, 0
+    for _, x in ipairs(list) do
+      if x.j ~= last then
+        if last then t[#t + 1] = '' end
+        t[#t + 1] = tr('r_' .. L.JOBS[x.j % 20]) .. (x.j > 20 and ' (' .. tr('recHelp') .. ')' or '')
+        last, n = x.j, 0
+      end
+      n = n + 1
+      if n <= top then t[#t + 1] = string.format('%d. %s  %s  %s', n, L.fmtMs(x.ms), pad(x.name, 20), x.car) end
+    end
+    t[#t + 1] = '```'
+    text = table.concat(t, '\n')
+    if #text < 1950 then break end
+  end
+  return text
+end
+
+-- Kroki w wiadomościach do innych graczy idą jako numery z tej listy (kolejność musi zostać)
+L.STEPS = { 'jackIn', 'jackUp', 'nutSwap', 'nutsOff', 'wheelOff', 'armOff', 'armOut', 'armIn', 'armOn', 'wheelOn', 'nutsOn', 'jackDown',
+  'boltsOff', 'partOff', 'partOn', 'panel', 'boltsOn', 'wingOff', 'wingOut', 'wingIn', 'wingOn', 'sealOff', 'glassOut', 'glassIn', 'sealOn', 'engine', 'capOff', 'fuel', 'capOn' }
+L.STEP_NO = {}
+for i, id in ipairs(L.STEPS) do L.STEP_NO[id] = i end
+function L.jobText(no) -- która fraza opisuje krok
+  local id = L.STEPS[no] or ''
+  if id:find('^arm') then return 'job2' end
+  if no <= 12 then return 'job1' elseif no <= 17 then return 'job3' elseif no <= 21 then return 'job4' elseif no <= 25 then return 'job5' end
+  return no == 26 and 'job6' or 'job7'
+end
+
+-- Dźwięk ciągły dla kroku
+function L.loopSound(id, tape)
+  if tape then return 'tape' end
+  if id == 'nutsOn' then return 'torque' end
+  if id == 'fuel' then return 'fuel' end
+  if id == 'jackDown' then return 'hiss' end
+  if id == 'sealOff' or id == 'sealOn' then return 'cut' end
+  return 'ratchet'
+end
+
+-- Jak mocno czuć luźne koło: 0 zaraz po wyjeździe, 1 po ok. 1,5 km przy trzech złych nakrętkach
+function L.looseness(bad, metres) return math.max(0, math.min(1, (metres - 100) / 1400)) * math.min(1, bad / 3) end
+
+-- Rysy pękniętej szyby: odcinki { x1, y1, x2, y2 } na kwadracie 0-1
+function L.cracks()
+  local seed, r = 11, {}
+  local function rnd() seed = (seed * 16807) % 2147483647; return seed / 2147483647 end
+  for _, c in ipairs({ { 0.36, 0.42, 11, 0.5 }, { 0.74, 0.62, 8, 0.33 } }) do
+    local ends = {}
+    for k = 1, c[3] do
+      local a, x, y = (k + rnd() * 0.6) / c[3] * 2 * math.pi, c[1], c[2]
+      ends[k] = {}
+      for q = 1, 5 do
+        a = a + (rnd() - 0.5) * 0.7
+        local d = c[4] / 5 * (0.6 + rnd() * 0.8)
+        local x2, y2 = x + math.cos(a) * d * 0.7, y + math.sin(a) * d
+        if x2 < 0.02 or x2 > 0.98 or y2 < 0.02 or y2 > 0.98 then break end
+        r[#r + 1] = { x, y, x2, y2 }
+        x, y = x2, y2
+        ends[k][q] = { x, y }
+      end
+    end
+    for q = 1, 2 do -- pierścienie wokół uderzenia
+      for k = 1, c[3] do
+        local p, n = ends[k][q], ends[k % c[3] + 1][q]
+        if p and n and rnd() > 0.25 then r[#r + 1] = { p[1], p[2], n[1], n[2] } end
+      end
+    end
+  end
+  return r
 end
 
 -- Moment dokręcania
@@ -440,12 +642,15 @@ local sim = ac.getSim()
 local my = ac.getCar(0)
 local cfg = L.readConfig(function(_, d) return d end)
 local lang = cfg.LANGUAGE
-local saved = ac.storage({ lang = '' }, 'frpr_')
+local saved = ac.storage({ lang = '', vol = 1, rec = '', season = 0 }, 'frpr_')
+local S = { loops = {}, shots = {} }     -- dźwięki
+local N = { peers = {}, helpers = {}, queue = {}, rec = {}, labels = {}, hid = {}, sentMark = '0,0,0,0,0' } -- to, co wiemy o innych graczach
 
 local D = L.newDamage()           -- uszkodzenia pamiętane przez skrypt
 local risk = { [0] = 0, 0, 0, 0 } -- źle dokręcone nakrętki na koło
 local strip = { [0] = 0, 0, 0, 0 } -- w tym zerwane gwinty
-local riskM = 0                   -- metry od wyjazdu z boksu
+local riskM = { [0] = 0, 0, 0, 0 } -- metry przejechane na źle dokręconym kole
+local grip = { [0] = 0, 0, 0, 0 } -- ile przyczepności skrypt teraz zabiera
 local graceUntil = 0              -- do tej chwili nie czytamy uszkodzeń z gry (trwa ich zapis)
 local dismissed = false           -- kierowca skończył lub przerwał, nie pytaj do wyjazdu z boksu
 local steering = false            -- skrypt przesuwa kierownicę
@@ -1365,6 +1570,220 @@ local function trackGlass()
   else showCrack(true) end -- naprawa przodu nie naprawia szyby
 end
 
+local function setGrip(i, v)
+  if math.abs(v - grip[i]) > 0.01 or v == 0 and grip[i] ~= 0 then grip[i] = v; physics.setGripDecrease(0, i, v) end
+end
+
+-- Dźwięki -----------------------------------------------------------------------------------------
+
+function S.load()
+  if S.asked or cfg.SOUNDS == 0 or not web or not web.loadRemoteAssets or not ac.AudioEvent then return end
+  S.asked = true
+  web.loadRemoteAssets(cfg.SOUNDS_URL, function(err, folder)
+    if folder and folder ~= '' then S.folder = folder end
+    log('sounds: ' .. (S.folder and 'ready' or 'failed, ' .. tostring(err)))
+  end)
+end
+
+function S.make(name, pos, loop, vol)
+  if not S.folder or cfg.SOUNDS == 0 or saved.vol <= 0 then return nil end
+  local ok, ev = pcall(function()
+    local e = ac.AudioEvent.fromFile({ filename = S.folder .. '/' .. name .. '.wav', use3D = true, loop = loop, minDistance = 2, maxDistance = 45 }, false)
+    e.volume, e.cameraInteriorMultiplier, e.cameraExteriorMultiplier, e.cameraTrackMultiplier = (vol or 1) * saved.vol, 1, 1, 1
+    e:setPosition(pos)
+    e:start()
+    return e
+  end)
+  if not ok then log('sound failed: ' .. tostring(ev)); S.folder = nil; return nil end
+  return ev
+end
+
+function S.play(name, pos, vol)
+  local e = S.make(name, pos, false, vol)
+  if e then S.shots[#S.shots + 1] = { e = e, till = now + 1.5 } end
+end
+
+-- key: kto hałasuje, name: nil = cisza
+function S.loop(key, name, pos, vol)
+  local l = S.loops[key]
+  if l and l.name ~= name then l.e:dispose(); S.loops[key] = nil; l = nil end
+  if l then l.e:setPosition(pos)
+  elseif name then
+    local e = S.make(name, pos, true, vol)
+    if e then S.loops[key] = { name = name, e = e } end
+  end
+end
+
+function S.update()
+  for i = #S.shots, 1, -1 do if now > S.shots[i].till then S.shots[i].e:dispose(); table.remove(S.shots, i) end end
+end
+
+function S.stop()
+  for k, l in pairs(S.loops) do l.e:dispose(); S.loops[k] = nil end
+  for _, x in ipairs(S.shots) do x.e:dispose() end
+  S.shots = {}
+end
+
+-- Inni gracze: kto naprawia, kto pomaga, wspólna tabela ---------------------------------------------
+
+function N.sameTeam(i)
+  if cfg.HELP == 'ALL' then return true end
+  if cfg.HELP ~= 'TEAM' or not ac.getDriverTeam then return false end
+  local a, b = ac.getDriverTeam(0), ac.getDriverTeam(i)
+  return a ~= nil and a ~= '' and a == b
+end
+
+if ac.OnlineEvent then
+  local I8, I16, I32, Str = ac.StructItem.byte, ac.StructItem.int16, ac.StructItem.int32, ac.StructItem.string
+  local space = ac.SharedNamespace.ServerScript
+  -- meldunek o naprawie: co sekundę i przy każdej zmianie
+  N.sendStatus = ac.OnlineEvent({ key = ac.StructItem.key('frpr_status_v1'), state = I8(), step = I8(), idx = I8(), at = I8(), total = I8(), act = I8(), wheels = I8(), secs = I16() }, function(sender, d)
+    if not sender or sender.index == 0 then return end
+    N.peers[sender.index] = { state = d.state, step = d.step, idx = d.idx, at = d.at, total = d.total, act = d.act == 1, wheels = d.wheels, secs = d.secs, time = now }
+  end, space)
+  -- „pomagam ci”: co 0,4 s, dopóki pomocnik trzyma przycisk
+  N.sendHelp = ac.OnlineEvent({ key = ac.StructItem.key('frpr_help_v1'), to = I16() }, function(sender, d)
+    if not sender or sender.index == 0 or not R or d.to ~= my.sessionID or not sender.isInPitlane or not N.sameTeam(sender.index) then return end
+    N.helpers[sender.index] = now
+  end, space)
+  N.sendRec = ac.OnlineEvent({ key = ac.StructItem.key('frpr_rec_v1'), season = I16(), job = I8(), ms = I32(), day = I32(), name = Str(32), car = Str(40) }, function(sender, d)
+    if not sender or sender.index == 0 or not N.ready or d.season ~= cfg.RECORDS_SEASON then return end
+    if L.recPut(N.rec, { j = d.job, ms = d.ms, day = d.day, name = L.cut8(d.name, 31), car = L.cut8(d.car, 39) }) then N.store() end
+  end, space)
+  -- „mam taką tabelę”: gdy różni się od mojej, wymieniamy się wpisami
+  N.sendHello = ac.OnlineEvent({ key = ac.StructItem.key('frpr_hello_v1'), season = I16(), to = I16(), back = I8(), digest = I32() }, function(sender, d)
+    if not sender or sender.index == 0 or not N.ready or d.season ~= cfg.RECORDS_SEASON or d.to ~= my.sessionID then return end
+    if d.digest == L.digest(L.recEncode(N.rec)) then return end
+    N.queue = {}
+    for i, x in ipairs(N.rec) do N.queue[i] = x end
+    if d.back == 0 then N.answer = sender.sessionID end
+  end, space)
+end
+
+function N.store() saved.rec, saved.season = L.recEncode(N.rec), cfg.RECORDS_SEASON end
+
+function N.load()
+  N.rec = saved.season == cfg.RECORDS_SEASON and L.recDecode(saved.rec) or {}
+  N.ready = cfg.RECORDS ~= 0
+  N.tries, N.nextHello = 0, now + 4
+end
+
+local function others()
+  local r = {}
+  for i = 1, (sim.carsCount or 1) - 1 do
+    local c = ac.getCar(i)
+    if c and c.isConnected then r[#r + 1] = c end
+  end
+  table.sort(r, function(a, b) return a.sessionID < b.sessionID end)
+  return r
+end
+
+function N.say(e) return N.sendRec({ season = cfg.RECORDS_SEASON, job = e.j, ms = e.ms, day = e.day, name = e.name, car = e.car }) end
+
+-- Zapis czasu ukończonej pracy; zwraca komunikat dla kierowcy
+function N.finish(job, secs, helped)
+  local j
+  for i, name in ipairs(L.JOBS) do if name == job then j = i end end
+  local what, time = T('r_' .. job), L.fmtMs(secs * 1000)
+  if not N.ready then return T('recTime', what, time), WHITE end
+  local e = { j = j + (helped and 20 or 0), ms = math.floor(secs * 1000), day = math.floor(os.time() / 86400), name = L.cut8(ac.getDriverName(0) or '?', 31), car = L.cut8(ac.getCarName and ac.getCarName(0) or '', 39) }
+  local place = L.recPut(N.rec, e)
+  if not place then return T('recTime', what, time), WHITE end
+  N.store()
+  if N.sendRec then N.queue[#N.queue + 1] = e end
+  return place == 1 and T('recNew', what, time) or T('recPlace', what, time, place), GREEN
+end
+
+function N.status()
+  local mask = 0
+  for i = 0, 3 do if hidden[i] then mask = mask + 2 ^ i end end
+  if not R then return { state = mask > 0 and 2 or 0, wheels = mask } end
+  return { state = 1, step = L.STEP_NO[R.step.id], idx = R.step.idx, at = math.min(255, R.i), total = math.min(255, #R.steps), act = R.started and 1 or 0, wheels = mask, secs = math.min(30000, math.floor(now - R.t0)) }
+end
+
+function N.showWheels(i, mask) -- koła zdjęte u innego gracza znikają też tutaj
+  local h = N.hid[i] or {}
+  N.hid[i] = h
+  for w = 0, 3 do
+    local off = math.floor(mask / 2 ^ w) % 2 == 1
+    if off and not h[w] then
+      h[w] = {}
+      local nodes = ac.findNodes('carRoot:' .. i):findNodes(WHEEL_NODES[w])
+      for n = 1, nodes:size() do
+        local m = nodes:at(n):findMeshes('?')
+        for k = 1, m:size() do if not staysOn(m:name(k)) then local ref = m:at(k); h[w][#h[w] + 1] = { ref = ref, was = ref:isVisible() } end end
+      end
+    end
+    for _, x in ipairs(h[w] or {}) do if off then x.ref:setVisible(false) elseif x.was then x.ref:setVisible(true) end end
+    if not off then h[w] = nil end
+  end
+end
+
+-- Komu z zespołu mogę teraz pomóc
+function N.findWork()
+  if R or M or cfg.HELP == 'OFF' or not my.isInPitlane or my.speedKmh > 2 or sim.isReplayActive then return nil end
+  local best
+  for i, p in pairs(N.peers) do
+    local c = ac.getCar(i)
+    if p.state == 1 and c and c.isConnected and N.sameTeam(i) and (not best or c.sessionID < ac.getCar(best).sessionID) then best = i end
+  end
+  return best
+end
+
+function N.boost()
+  for i, t in pairs(N.helpers) do
+    if now - t < 1 then
+      R.helped = true
+      return 1 + cfg.HELP_SPEED, ac.getDriverName(i)
+    end
+  end
+  return 1, nil
+end
+
+function N.update()
+  -- meldunek o sobie
+  if N.sendStatus and cfg.SHOW_OTHERS + (cfg.HELP ~= 'OFF' and 1 or 0) > 0 then
+    local st = N.status()
+    local mark = table.concat({ st.state, st.step or 0, st.idx or 0, st.act or 0, st.wheels }, ',')
+    local wait = now - (N.sentAt or -9)
+    if mark ~= N.sentMark and wait > 0.35 or st.state > 0 and wait > (st.state == 1 and 1 or 3) then
+      if N.sendStatus(st) ~= false then N.sentMark = mark end
+      N.sentAt = now
+    end
+  end
+  for i, p in pairs(N.peers) do
+    local c = ac.getCar(i)
+    if not c or not c.isConnected or now - p.time > 6 then N.peers[i] = nil; p.state, p.wheels, p.act = 0, 0, false end
+    if cfg.SHOW_OTHERS ~= 0 then
+      if p.wheels > 0 or N.hid[i] and next(N.hid[i]) then pcall(N.showWheels, i, p.wheels) end
+      S.loop('car' .. i, p.state == 1 and p.act and c and L.loopSound(L.STEPS[p.step] or '') or nil, c and c.position, 0.8)
+    end
+    if p.state == 0 then N.peers[i] = nil end
+  end
+  -- tabela: pytamy kolejno trzech graczy, potem wysyłamy swoje wpisy po jednym
+  if N.ready and N.sendHello then
+    if N.answer then
+      if N.sendHello({ season = cfg.RECORDS_SEASON, to = N.answer, back = 1, digest = 0 }) ~= false then N.answer = nil end
+    elseif N.tries < 3 and now > N.nextHello then
+      N.nextHello = now + 15
+      local list = others()
+      if #list > 0 then
+        N.tries = N.tries + 1
+        local c = list[N.tries]
+        if c then N.sendHello({ season = cfg.RECORDS_SEASON, to = c.sessionID, back = 0, digest = L.digest(L.recEncode(N.rec)) }) else N.tries = 3 end
+      end
+    elseif N.queue[1] and now > (N.nextRec or 0) then
+      N.nextRec = now + 0.4
+      if N.say(N.queue[1]) ~= false then table.remove(N.queue, 1) end
+    end
+  end
+end
+
+function N.text()
+  local name = ac.getServerName and ac.getServerName() or ''
+  return L.recText(N.rec, T, T('recTitle') .. (name ~= '' and ' · ' .. name or '') .. ' · ' .. os.date('%d.%m.%Y'))
+end
+
 -------------------------------------------------------------------------------
 -- 5. Kamera
 -------------------------------------------------------------------------------
@@ -1480,6 +1899,7 @@ local function enterStep(i)
   R.sel, R.needRelease, R.started = 1, true, false
   if R.step.id == 'fuel' then makeCan(); R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
   if R.step.id == 'armOff' then makeArms(R.step.idx) end
+  if R.step.first then R.jobT, R.helped, R.poor = now, false, false end
 end
 
 local function releaseHands()
@@ -1491,6 +1911,8 @@ local function stopRepair(apply)
   if not R then return end
   local r = R
   R = nil
+  S.loop('me', nil)
+  N.helpers = {}
   dismissed = true
   I.hover = nil
   dropJack()
@@ -1505,8 +1927,12 @@ local function stopRepair(apply)
   physics.forceUserBrakesFor(0)
   if apply then
     applyRepairs(r.fix)
-    riskM = 0
-    say(T('done', L.fmtTime(now - r.t0)), 5, GREEN)
+    local best = r.note and '   ' .. r.note or ''
+    say(T('done', L.fmtTime(now - r.t0)) .. best, 6, GREEN)
+    S.play('done', world(vec3(0, 1, 0)))
+    if cfg.CHAT ~= 0 and #r.log > 0 and ac.sendChatMessage then
+      ac.sendChatMessage(L.cut8(string.format((L.TEXT[cfg.LANGUAGE] or L.TEXT.EN).chat, table.concat(r.log, ', '), L.fmtTime(now - r.t0)), 180))
+    end
   end
 end
 
@@ -1514,14 +1940,18 @@ local function startRepair(plan)
   local steps = L.buildSteps(D, cfg, plan, hasPart, strip, my.compoundIndex)
   model = nil -- panele przeliczone, pamięć do zwolnienia
   if #steps == 0 then return end
-  R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0 }
+  R = { steps = L.tagJobs(steps), t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {} }
   note = nil
   R.ground = groundY()
   enterStep(1)
 end
 
+-- Krótkie dźwięki przy ukończeniu kroku
+S.ON = { wheelOff = 'off', partOff = 'off', wingOut = 'off', armOut = 'off', glassOut = 'glass', glassIn = 'glass', wheelOn = 'on', partOn = 'on', wingIn = 'on', armIn = 'on', jackIn = 'on', capOff = 'click', capOn = 'click', panel = 'on' }
+
 local function finishStep()
   local st = R.step
+  if S.ON[st.id] then S.play(S.ON[st.id], world(R.targets[1].p)) end
   if st.id == 'jackIn' then J.come = true
   elseif st.id == 'jackUp' then
     log(string.format('jack: car raised by %.3f m, best %.3f m', jackRise(), J.top or 0))
@@ -1540,9 +1970,10 @@ local function finishStep()
       if t.bad then bad = bad + 1 end
       if t.bad == 'strip' then torn = torn + 1 end
     end
-    risk[st.idx], strip[st.idx] = bad, torn
+    risk[st.idx], strip[st.idx], riskM[st.idx] = bad, torn, 0
     risk.told = nil
-    physics.setGripDecrease(0, st.idx, 0)
+    R.poor = bad > 0 -- byle jak dokręcone koło nie trafia do tabeli
+    setGrip(st.idx, 0)
   elseif st.id == 'armOut' then if loose.armOld then loose.armOld.dir = 1 end
   elseif st.id == 'armIn' then if loose.armNew then loose.armNew.dir = -1 end
   elseif st.id == 'partOff' then takePartOff('z' .. st.idx)
@@ -1557,6 +1988,16 @@ local function finishStep()
   elseif st.id == 'glassIn' then putPartOn('glass'); D.glass, glass.fixed = false, D.body[0]
   elseif st.id == 'capOn' then dropLoose('can')
   elseif st.id == 'engine' then D.engine, R.fix.engine = 1000, true end
+  if st.last then
+    local texts = L.TEXT[cfg.LANGUAGE] or L.TEXT.EN
+    local key = st.at == 'wheel' and (st.job == 'arm' and 'arm' or 'wheel') or st.at == 'zone' and 'z' .. st.idx or st.at == 'engine' and 'zengine' or st.at == 'fuel' and 'fuel' or st.at
+    R.log[#R.log + 1] = (texts[key] or key):lower() .. (st.at == 'wheel' and ' (' .. texts['w' .. st.idx] .. ')' or '') .. ' ' .. L.fmtTime(now - R.jobT)
+    if st.job and not R.poor then
+      local text, color = N.finish(st.job, now - R.jobT, R.helped)
+      say(text, 3, color)
+      R.note = R.i >= #R.steps and color == GREEN and text or nil
+    end
+  end
   if R.i >= #R.steps then stopRepair(true) else enterStep(R.i + 1) end
 end
 
@@ -1573,6 +2014,7 @@ local function completeTarget(t)
   R.needRelease = true
   if sim.isVRConnected and I.hand then ac.setVRHandVibration(I.hand, 0, 0.4, 0.06) end
   if t.tape then finishTape(); return end
+  if R.step.kind == 'torque' then S.play(t.bad == 'strip' and 'strip' or 'click', world(t.p)) elseif R.step.kind == 'hold' then S.play('click', world(t.p), 0.7) end
   local nextSel = firstOpen(R.sel)
   if nextSel then R.sel = nextSel else finishStep() end
 end
@@ -1637,6 +2079,8 @@ local function updateRepair(dt)
   end
 
   local act = I.act
+  local boost
+  boost, R.helper = N.boost()
   if I.tape and R.step.tape then
     for i, t in ipairs(R.targets) do if t.tape then R.sel = i; act = true end end
   end
@@ -1665,6 +2109,7 @@ local function updateRepair(dt)
     if act and t.count ~= cfg.JACK_PUMPS then
       t.count = (t.count or 0) + 1
       t.prog = t.count / cfg.JACK_PUMPS
+      S.play('pump', J.grip)
       J.swing, J.goal = 1, (0.05 + cfg.JACK_LIFT_M) * t.prog
       R.needRelease = true
     end
@@ -1676,14 +2121,14 @@ local function updateRepair(dt)
   elseif kind == 'hold' then
     R.started = act
     if act then
-      t.prog = t.prog + dt / (t.tape and cfg.TAPE_SECS or R.step.secs)
+      t.prog = t.prog + dt * boost / (t.tape and cfg.TAPE_SECS or R.step.secs)
       if R.step.id == 'jackDown' then J.goal = (0.05 + cfg.JACK_LIFT_M) * math.max(0, 1 - t.prog) end
       if t.prog >= 1 then R.started = false; completeTarget(t) end
     end
   elseif kind == 'fuel' then
     R.started = act
     if act then
-      R.added = math.min(R.step.litres, R.added + cfg.FUEL_LPS * dt)
+      R.added = math.min(R.step.litres, R.added + cfg.FUEL_LPS * dt * boost)
       t.prog = R.added / R.step.litres
     end
     -- zapis co pół litra, żeby nie zasypywać gry
@@ -1734,25 +2179,47 @@ local function tyreName(idx)
   return ''
 end
 
+-- Czas całości i ile dokłada każda pozycja
+local function countTimes()
+  local plan = M.plan
+  local function total() return L.estimate(L.buildSteps(D, cfg, plan, hasPart, strip, my.compoundIndex), cfg) end
+  M.total = total()
+  for _, r in ipairs(M.rows) do
+    if r.fuel then r.time = plan.fuel > 0 and plan.fuel / cfg.FUEL_LPS + 2.5 or nil
+    elseif r.values then
+      local keep, wheels = r.get(), {}
+      for i = 0, 3 do wheels[i] = plan.wheel[i] end
+      local on = keep
+      if not on then for _, v in ipairs(r.values) do if v[1] and v[1] ~= 'tight' then on = v[1]; break end end end
+      r.set(on)
+      local with = total()
+      r.set(false)
+      r.time = with - total()
+      if keep ~= nil then r.set(keep) end
+      for i = 0, 3 do plan.wheel[i] = wheels[i] end
+    end
+  end
+end
+
 local function openMenu()
   local plan = L.defaultPlan(D, cfg, blownNow(), risk, my.compoundIndex)
   local rows, tyres, flat = {}, tyreList(), blownNow()
   -- values: { wartość w planie, tekst }; get/set łączą wiersz z planem
-  local function row(label, values, get, set)
-    local r = { label = label, values = values, get = get, set = set }
+  local function row(label, values, get, set, effect)
+    local r = { label = label, values = values, get = get, set = set, effect = effect }
     rows[#rows + 1] = r
     return r
   end
-  local function yesNo(label, get, set) row(label, { { true, T('fixIt') }, { false, T('leave') } }, get, set) end
+  local function yesNo(label, get, set, effect) row(label, { { true, T('fixIt') }, { false, T('leave') } }, get, set, effect) end
   rows[1] = { label = T('start'), start = true }
   for z = 0, 3 do
-    if plan.zone[z] then yesNo(T('mZone', T('z' .. z)), function() return plan.zone[z] or false end, function(v) plan.zone[z] = v end) end
+    if plan.zone[z] then yesNo(T('mZone', T('z' .. z)), function() return plan.zone[z] or false end, function(v) plan.zone[z] = v end, 'effZone') end
   end
-  if D.wing then yesNo(T('mWing'), function() return plan.wing end, function(v) plan.wing = v end) end
-  if D.glass then yesNo(T('mGlass'), function() return plan.glass end, function(v) plan.glass = v end) end
-  if plan.engine then yesNo(T('mEngine'), function() return plan.engine end, function(v) plan.engine = v end) end
+  if D.wing then yesNo(T('mWing'), function() return plan.wing end, function(v) plan.wing = v end, 'effWing') end
+  if D.glass then yesNo(T('mGlass'), function() return plan.glass end, function(v) plan.glass = v end, 'effGlass') end
+  if plan.engine then yesNo(T('mEngine'), function() return plan.engine end, function(v) plan.engine = v end, 'effEngine') end
   for i = 0, 3 do
-    if plan.arm[i] then yesNo(T('mArm', T('w' .. i)), function() return plan.arm[i] end, function(v) plan.arm[i] = v end) end
+    if plan.arm[i] then yesNo(T('mArm', T('w' .. i)), function() return plan.arm[i] end, function(v) plan.arm[i] = v end, 'effArm') end
   end
   local function wheelValues(i)
     local v = { { false, T(i and D.lost[i] and 'noWheel' or 'oldT') } }
@@ -1761,7 +2228,7 @@ local function openMenu()
     return v
   end
   local function wheelRow(i)
-    row(T('mWheel', T('w' .. i)), wheelValues(i), function() return plan.wheel[i] or false end, function(v) plan.wheel[i] = v or nil end)
+    row(T('mWheel', T('w' .. i)), wheelValues(i), function() return plan.wheel[i] or false end, function(v) plan.wheel[i] = v or nil end, flat[i] and 'effFlat' or risk[i] > 0 and 'effLoose' or nil)
   end
   for i = 0, 3 do if plan.arm[i] or plan.wheel[i] or flat[i] then wheelRow(i) end end
   row(T('allWheels'), wheelValues(nil), function()
@@ -1772,6 +2239,7 @@ local function openMenu()
   local room = math.max(0, math.floor((my.maxFuel or 0) - my.fuel))
   if room > 0 then rows[#rows + 1] = { label = T('mFuel', math.floor(my.fuel)), fuel = room } end
   M = { rows = rows, plan = plan, sel = 1, top = 1, release = true }
+  countTimes()
 end
 
 local function rowText(r)
@@ -1779,7 +2247,7 @@ local function rowText(r)
     local p, n = M.plan, 0
     for i = 0, 3 do n = n + (p.arm[i] and 1 or 0) + (p.wheel[i] and 1 or 0) + (p.zone[i] and 1 or 0) end
     n = n + (p.wing and 1 or 0) + (p.glass and 1 or 0) + (p.engine and 1 or 0) + (p.fuel > 0 and 1 or 0)
-    return n > 0 and T('jobs', n) or T('nothing'), n > 0
+    return n > 0 and T('jobs', n) .. ', ' .. T('about', L.fmtTime(M.total)) or T('nothing'), n > 0
   elseif r.fuel then
     if M.plan.fuel == 0 then return T('leave'), false end
     return '+' .. M.plan.fuel .. ' L' .. (M.plan.fuel == r.fuel and ' (' .. T('full') .. ')' or ''), true
@@ -1800,6 +2268,7 @@ local function changeRow(r, d, byButton)
     if at == 0 then at = d > 0 and 0 or 1 end
     r.set(r.values[(at - 1 + d) % #r.values + 1][1])
   end
+  countTimes()
 end
 
 local MENU_ROWS, ROW_H, ROW_Y = 6, 38, 58
@@ -1902,25 +2371,36 @@ end
 
 local function driveEffects(dt)
   local offset = 0
-  if not my.isInPitlane then riskM = riskM + my.speedMs * dt end
+  local steal = { [0] = 0, 0, 0, 0 }
   for id in pairs(hidden) do setPart(id, false) end -- odpadnięte koło zostaje ukryte
   for i = 0, 3 do
     -- gra naprawiła zawieszenie bez udziału kierowcy: skrypt udaje krzywy wahacz
     if cfg.BLOCK_AUTO_REPAIR ~= 0 and D.susp[i] >= cfg.SUSP_MIN and my.suspensionDamage[i] < D.susp[i] * 0.5 then
       offset = offset + (i % 2 == 0 and -1 or 1) * 0.03 * math.min(1, D.susp[i] * 2)
     end
-    if risk[i] > 0 and riskM > 300 then
+    if risk[i] > 0 and not my.isInPitlane then riskM[i] = riskM[i] + my.speedMs * dt end
+    if risk[i] > 0 and cfg.EFFECTS ~= 0 then
+      -- luźne koło: z każdym metrem mocniej ściąga i dłużej hamuje
+      local k = L.looseness(risk[i], riskM[i])
+      offset = offset + (i % 2 == 0 and -1 or 1) * 0.02 * k * math.min(1, my.speedKmh / 60)
+      steal[i] = 0.18 * k
+    end
+    if risk[i] > 0 and riskM[i] > 300 then
       offset = offset + math.sin(now * 38) * 0.006 * math.min(3, risk[i]) * math.min(1, my.speedKmh / 100)
       if not risk.told then risk.told = true; say(T('wobble'), 5, RED) end
-      if risk[i] > 1 and cfg.WHEEL_LOSS ~= 0 and riskM > cfg.WHEEL_LOSS_M and my.speedKmh > 60 then
+      if risk[i] > 1 and cfg.WHEEL_LOSS ~= 0 and riskM[i] > cfg.WHEEL_LOSS_M and my.speedKmh > 60 then
         risk[i], D.lost[i] = 0, true
         setPart(i, false)
         physics.blowTyres(0, i)
-        physics.setGripDecrease(0, i, 0.85)
         say(T('lost'), 6, RED)
         dismissed = false
       end
     end
+  end
+  for i = 0, 3 do
+    if D.lost[i] then steal[i] = 0.85
+    elseif i > 1 and D.wing and cfg.EFFECTS ~= 0 then steal[i] = steal[i] + 0.15 * math.min(1, (my.speedKmh / 200) ^ 2) end -- krzywy spojler
+    setGrip(i, steal[i])
   end
   if offset ~= 0 or steering then
     physics.offsetUserSteering(offset, false)
@@ -1931,10 +2411,11 @@ end
 local function clearAll()
   stopRepair(false)
   for i = 0, 3 do
-    if D.lost[i] then D.lost[i] = false; setPart(i, true); physics.setGripDecrease(0, i, 0) end
-    risk[i], strip[i] = 0, 0
+    if D.lost[i] then D.lost[i] = false; setPart(i, true) end
+    setGrip(i, 0)
+    risk[i], strip[i], riskM[i] = 0, 0, 0
   end
-  risk.told, riskM = nil, 0
+  risk.told = nil
   if D.glass then showCrack(false) end
   M, glass.fixed = nil, nil
   D = L.newDamage()
@@ -1946,7 +2427,7 @@ end
 -- 9. Panel z podpowiedzią (ekran i VR rysują to samo)
 -------------------------------------------------------------------------------
 
-local PW, PH, MH = 760, 200, 340 -- szerokość, wysokość panelu i wysokość listy prac
+local PW, PH, MH = 760, 200, 372 -- szerokość, wysokość panelu i wysokość listy prac
 
 local function put(text, size, x, y, color, k, o)
   ui.dwriteDrawText(text, size * k, vec2(o.x + x * k, o.y + y * k), color)
@@ -1989,6 +2470,7 @@ local function currentPrompt()
   return T(kind), WHITE
 end
 
+local canOpen
 local function drawMenu(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + MH * k), rgbm(0.06, 0.07, 0.08, 0.92), 8 * k)
   put(T('menu'), 24, 24, 14, WHITE, k, o)
@@ -2005,8 +2487,13 @@ local function drawMenu(o, k)
       if sel and not r.start then text = '<  ' .. text .. '  >' end
       local size = 22
       local w = ui.measureDWriteText(text, size * k).x / k
-      if w > 420 then size = size * 420 / w; w = 420 end
+      local room = r.start and 520 or 290
+      if w > room then size = size * room / w; w = room end
       put(text, size, PW - 28 - w, y + 2, on and GREEN or GREY, k, o)
+      if r.time and r.time > 0.5 then
+        local time = L.fmtTime(r.time)
+        put(time, 18, 420 - ui.measureDWriteText(time, 18 * k).x / k, y + 5, on and WHITE or GREY, k, o)
+      end
     end
   end
   if #M.rows > MENU_ROWS then -- pasek przewijania
@@ -2014,6 +2501,8 @@ local function drawMenu(o, k)
     bar(PW - 10, ROW_Y, 4, h, rgbm(1, 1, 1, 0.15), k, o)
     bar(PW - 10, ROW_Y + h * (M.top - 1) / #M.rows, 4, h * MENU_ROWS / #M.rows, GREY, k, o)
   end
+  local cur = M.rows[M.sel]
+  if cur.effect and cur.values and not cur.get() then put(T(cur.effect), 18, 28, ROW_Y + MENU_ROWS * ROW_H + 6, YELLOW, k, o) end
   local hint = dev == 'vr' and 'menuVR' or dev == 'mouse' and 'menuMouse' or dev == 'wheel' and 'menuWheel' or 'menuKeys'
   local text = T(hint)
   local x = putKey(text, keyName('act'), fit(text, keyName('act'), 17, k), 24, MH - 40, GREY, k, o)
@@ -2022,6 +2511,19 @@ end
 
 local function drawPanel(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
+  if not R and N.work then
+    local p, c = N.peers[N.work], ac.getDriverName(N.work) or '?'
+    local where = p.step <= 12 and ' (' .. T('w' .. p.idx) .. ')' or p.step <= 17 and ' (' .. T('z' .. p.idx) .. ')' or ''
+    local head = T('helpHead', c, T(L.jobText(p.step))) .. where
+    put(head, fit(head, '', 22, k), 24, 20, GREY, k, o)
+    local text = T(N.working and 'helpWork' or 'helpAct')
+    putKey(text, keyName('act'), fit(text, keyName('act'), 34, k), 24, 58, N.working and GREEN or WHITE, k, o)
+    bar(24, 118, PW - 48, 12, rgbm(1, 1, 1, 0.15), k, o)
+    bar(24, 118, (PW - 48) * p.at / math.max(1, p.total), 12, GREEN, k, o)
+    put(L.fmtTime(p.secs + now - p.time) .. '   ' .. p.at .. '/' .. p.total, 18, 24, 142, GREY, k, o)
+    if canOpen() and dev ~= 'vr' then putKey(T('helpMenu'), dev == 'pad' and 'D-pad →' or dev == 'wheel' and bound(B.next, '→') or '→', 18, 220, 142, GREY, k, o) end
+    return
+  end
   if not R then
     local list, n = damageList(true)
     local head = n > 0 and T('prompt') .. ': ' .. list or T('service')
@@ -2041,6 +2543,7 @@ local function drawPanel(o, k)
   local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or T(st.id)) .. where .. (total > 1 and string.format('  %d/%d', done, total) or '')
   if st.id == 'fuel' then head = head .. string.format('  %.1f / %d L', R.added, st.litres) end
   put(head, math.min(24, 24 * 560 / ui.measureDWriteText(head, 24 * k).x * k), 24, 16, WHITE, k, o)
+  if R.helper then local h = T('helped', R.helper); put(h, 18, PW - 24 - ui.measureDWriteText(h, 18 * k).x / k, 50, GREEN, k, o) end
   local clock = L.fmtTime(now - R.t0) .. '   ' .. R.i .. '/' .. #R.steps
   put(clock, 20, PW - 24 - ui.measureDWriteText(clock, 20 * k).x / k, 19, GREY, k, o)
 
@@ -2064,9 +2567,10 @@ local function drawPanel(o, k)
   if dev ~= 'vr' then putKey(T('quit'), keyName('quit'), 18, x + 24, 166, GREY, k, o) end
 end
 
-local function canOpen() return not R and not M and my.isInPit and my.speedKmh < 2 and not sim.isReplayActive end
+function canOpen() return not R and not M and my.isInPit and my.speedKmh < 2 and not sim.isReplayActive end
 
 local function wantPrompt()
+  if N.work then return true end
   if dismissed or not canOpen() then return false end
   return L.needs(D, cfg, blownNow(), risk).any or boxTime < 12 -- sprawne auto: krótkie przypomnienie, potem panel znika
 end
@@ -2085,6 +2589,75 @@ local function withFont(fn, ...)
   ui.pushDWriteFont('Segoe UI;Weight=Bold')
   fn(...)
   ui.popDWriteFont()
+end
+
+-- Napis nad autem, które ktoś naprawia
+function N.updateLabels()
+  if cfg.SHOW_OTHERS == 0 then return end
+  local eye = sim.isVRConnected and sim.headsetPosition or sim.cameraPosition
+  for i, l in pairs(N.labels) do if not N.peers[i] or N.peers[i].state ~= 1 then l.canvas:dispose(); N.labels[i] = nil end end
+  for i, p in pairs(N.peers) do
+    local c = ac.getCar(i)
+    if p.state == 1 and c and c.position:distance(eye) < 70 then
+      local l = N.labels[i]
+      if not l then
+        l = { canvas = ui.ExtraCanvas(vec2(640, 128), 4), at = -9 }
+        l.quad = { async = true, pos = vec3(), width = 1.8, height = 0.36, up = vec3(0, 1, 0), textures = { txPanel = l.canvas }, values = { gWhite = 1 }, shader = quad.shader }
+        N.labels[i] = l
+      end
+      if now - l.at > 0.5 then
+        l.at = now
+        l.canvas:clear(rgbm(0, 0, 0, 0))
+        l.canvas:update(function() withFont(function()
+          ui.drawRectFilled(vec2(0, 0), vec2(640, 128), rgbm(0.06, 0.07, 0.08, 0.85), 14)
+          local function line(text, size, y, color)
+            local w = ui.measureDWriteText(text, size).x
+            if w > 600 then size = size * 600 / w; w = 600 end
+            ui.dwriteDrawText(text, size, vec2(320 - w / 2, y), color)
+          end
+          line(ac.getDriverName(i) or '', 34, 8, WHITE)
+          line(T(L.jobText(p.step)) .. '   ' .. L.fmtTime(p.secs + now - p.time), 34, 56, YELLOW)
+          ui.drawRectFilled(vec2(20, 108), vec2(20 + 600 * p.at / math.max(1, p.total), 118), GREEN, 4)
+        end) end)
+        l.canvas:mipsUpdate()
+      end
+    end
+  end
+end
+
+function N.drawLabels(eye)
+  for i, l in pairs(N.labels) do
+    local c = ac.getCar(i)
+    if c and l.at > 0 then
+      local size = math.max(1, math.min(3, c.position:distance(eye) / 14))
+      l.quad.pos = c.position + vec3(0, 1.75 + 0.2 * size, 0)
+      l.quad.width, l.quad.height = 1.8 * size, 0.36 * size
+      l.quad.values.gWhite = sim.whiteReferencePoint
+      render.shaderedQuad(l.quad)
+    end
+  end
+end
+
+-- Pęknięta szyba widziana z kabiny: rysy i lekkie zmatowienie
+function N.drawCracks()
+  local b = glass.box
+  if not D.glass or not b or cfg.EFFECTS == 0 or R or not (sim.isVRConnected or sim.cameraMode == ac.CameraMode.Cockpit) then return end
+  N.cracks = N.cracks or L.cracks()
+  local wide, up = b.x1 - b.x0, vec3(0, b.y1 - b.y0, b.z0 - b.z1)
+  local function at(u, v) -- u: w poprzek, v: od dołu do góry; szyba zwęża się ku górze
+    return world(vec3((b.x0 + b.x1) / 2 + (u - 0.5) * wide * (0.94 - 0.2 * v), b.y0 + up.y * v, b.z1 - 0.04 + up.z * v))
+  end
+  render.setBlendMode(render.BlendMode.AlphaBlend)
+  render.setDepthMode(render.DepthMode.ReadOnly)
+  render.setCullMode(render.CullMode.None)
+  render.quad(at(0, 0), at(0, 1), at(1, 1), at(1, 0), rgbm(0.75, 0.8, 0.85, 0.1), nil, true)
+  local tall = up:length()
+  for _, c in ipairs(N.cracks) do
+    local dx, dy = (c[3] - c[1]) * wide, (c[4] - c[2]) * tall
+    local len = math.max(0.001, math.sqrt(dx * dx + dy * dy))
+    local nx, ny = -dy / len * 0.0011 / wide, dx / len * 0.0011 / tall
+    render.quad(at(c[1] + nx, c[2] + ny), at(c[3] + nx, c[4] + ny), at(c[3] - nx, c[4] - ny), at(c[1] - nx, c[2] - ny), rgbm(0.85, 0.9, 0.95, 0.55), nil, true)
+  end
 end
 
 local function updateVRPanel()
@@ -2110,15 +2683,26 @@ function script.update(dt)
   if cfg.MANUAL_PIT ~= 0 and yes(my.isRefueling) and lastFuel and my.fuel > lastFuel + 0.05 then physics.setCarFuel(0, lastFuel)
   else lastFuel = my.fuel end
 
+  S.update()
+  N.update()
+  N.work = not (canOpen() and not dismissed and L.needs(D, cfg, blownNow(), risk).any) and N.findWork() or nil
+  if not N.work then N.working = false end
+
   local prompt = canOpen()
   boxTime = my.isInPit and my.speedKmh < 2 and boxTime + dt or 0
-  if R or M or prompt then poll() end
+  if R or M or prompt or N.work then poll() end
   if M then
     if my.speedKmh > 5 or not my.isInPit then M = nil else updateMenu(dt) end
   elseif R then
     if my.speedKmh > 10 then
       stopRepair(false) -- ktoś wypchnął auto z boksu
     else updateRepair(dt) end
+  elseif N.work and not (prompt and I.next) then
+    startHold = 0
+    N.working = I.act
+    if N.working and now - (N.helpAt or 0) > 0.4 then N.helpAt = now; N.sendHelp({ to = ac.getCar(N.work).sessionID }) end
+    if N.working and N.peers[N.work] then S.loop('me', 'ratchet', ac.getCar(N.work).position) else S.loop('me', nil) end
+  elseif N.work then openMenu()
   elseif prompt then
     if I.act and not crewBusy() then
       startHold = startHold + dt
@@ -2126,7 +2710,14 @@ function script.update(dt)
     else startHold = 0 end
   else startHold = 0 end
 
-  if not R then driveEffects(dt) end
+  if R then
+    local t = R.targets[R.sel]
+    S.loop('me', R.started and L.loopSound(R.step.id, t.tape) or nil, world(t.p))
+  else
+    if not N.working then S.loop('me', nil) end
+    driveEffects(dt)
+  end
+  N.updateLabels()
   updateCamera(dt)
   updateVRPanel()
 end
@@ -2134,6 +2725,13 @@ end
 function script.draw3D()
   if sim.isReplayActive then return end
   local eye = sim.isVRConnected and sim.headsetPosition or sim.cameraPosition
+  N.drawCracks()
+  if next(N.labels) then
+    render.setBlendMode(render.BlendMode.AlphaBlend)
+    render.setDepthMode(render.DepthMode.ReadOnly)
+    render.setCullMode(render.CullMode.None)
+    N.drawLabels(eye)
+  end
   if R then
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Off)
@@ -2157,7 +2755,7 @@ function script.draw3D()
   if canvas and sim.isVRConnected and (R or M or wantPrompt()) then
     if M then
       -- lista wisi w miejscu, żeby dało się patrzeć na kolejne wiersze
-      if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -0.1, 0) end
+      if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -(MH / 2 - ROW_Y - ROW_H / 2) / PW, 0) end -- wzrok trafia od razu w „Zacznij”
       quad.pos, quad.width = M.pos, 1
       local n = (eye - M.pos):normalize()
       local a = sim.headsetLook:dot(n)
@@ -2211,6 +2809,8 @@ ac.onOnlineWelcome(function(_, config)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
   parts, cuts, model, glass = {}, {}, nil, { list = {} }
   if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
+  S.load()
+  N.load()
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
 end)
 
@@ -2224,6 +2824,9 @@ end)
 
 ac.onRelease(function()
   stopRepair(false)
+  S.stop()
+  for i in pairs(N.hid) do pcall(N.showWheels, i, 0) end
+  for i = 0, 3 do setGrip(i, 0) end
   for id in pairs(hidden) do setPart(id, true) end
   if steering then physics.offsetUserSteering(0, false) end
   if cam then cam:dispose() end
@@ -2247,6 +2850,7 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     ui.text(T(b[1]))
     b[2]:control(vec2(260, 0))
   end
+  if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
   if cfg.TEST_MODE ~= 0 then
     ui.separator()
     ui.text(T('test'))
@@ -2258,5 +2862,26 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
   end
   return false
 end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(320, 460))
+
+-- Tabela rekordów: widzi i kopiuje ją każdy kierowca
+ui.registerOnlineExtra(ui.Icons.Trophy, 'FR Pit Repair: ' .. L.TEXT[lang].recTitle:lower(), function() return N.ready end, function()
+  if #N.rec == 0 then ui.textWrapped(T('recNone')); return false end
+  if ui.button(T('recCopy'), vec2(260, 32)) then
+    local text = N.text()
+    if not pcall(ac.setClipboardText, text) then pcall(ui.setClipboardText, text) end
+    if ui.toast then ui.toast(ui.Icons.Copy, T('recCopied')) end
+  end
+  local last, n
+  for _, x in ipairs(N.rec) do
+    if x.j ~= last then
+      ui.separator()
+      ui.text(T('r_' .. L.JOBS[x.j % 20]) .. (x.j > 20 and ' (' .. T('recHelp') .. ')' or ''))
+      last, n = x.j, 0
+    end
+    n = n + 1
+    ui.text(string.format('%d.  %s   %s   %s', n, L.fmtMs(x.ms), x.name, x.car))
+  end
+  return false
+end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(420, 460))
 
 log('v' .. VERSION .. ' start')
