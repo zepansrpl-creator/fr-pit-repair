@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.1.0'
+local VERSION = '0.2.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -51,7 +51,7 @@ L.TEXT = {
     title = 'Naprawa auta', prompt = 'Auto jest uszkodzone', promptAct = 'Przytrzymaj {K}, żeby zacząć naprawę',
     nutsOff = 'Odkręć nakrętki', wheelOff = 'Zdejmij koło', armOff = 'Odkręć wahacz', armSwap = 'Wymień wahacz',
     armOn = 'Dokręć wahacz', wheelOn = 'Załóż koło', nutsOn = 'Dokręć nakrętki',
-    boltsOff = 'Odkręć uszkodzoną część', partOff = 'Zdejmij część', partOn = 'Załóż nową część', boltsOn = 'Przykręć nową część',
+    boltsOff = 'Odkręć uszkodzoną część', partOff = 'Zdejmij część', partOn = 'Załóż nową część', panel = 'Wymień uszkodzoną część', boltsOn = 'Przykręć nową część',
     engine = 'Napraw silnik', tape = 'Oklej taśmą', tapeHint = '{K}: oklej taśmą (szybciej, ale mniejszy docisk)',
     tap = 'Naciśnij {K}', hold = 'Przytrzymaj {K}', torque = 'Trzymaj {K} i puść na zielonym', release = 'PUŚĆ {K}!', letGo = 'Puść {K}',
     move = '{K}: inna śruba', moveVR = 'Spójrz na punkt albo dotknij go dłonią', moveMouse = 'Najedź kursorem na punkt',
@@ -70,7 +70,7 @@ L.TEXT = {
     title = 'Car repair', prompt = 'Your car is damaged', promptAct = 'Hold {K} to start the repair',
     nutsOff = 'Undo the wheel nuts', wheelOff = 'Take the wheel off', armOff = 'Undo the suspension arm', armSwap = 'Replace the arm',
     armOn = 'Tighten the arm', wheelOn = 'Fit the wheel', nutsOn = 'Tighten the wheel nuts',
-    boltsOff = 'Undo the damaged part', partOff = 'Take the part off', partOn = 'Fit the new part', boltsOn = 'Bolt the new part on',
+    boltsOff = 'Undo the damaged part', partOff = 'Take the part off', partOn = 'Fit the new part', panel = 'Replace the damaged part', boltsOn = 'Bolt the new part on',
     engine = 'Repair the engine', tape = 'Tape it up', tapeHint = '{K}: tape it up (faster, but less downforce)',
     tap = 'Press {K}', hold = 'Hold {K}', torque = 'Hold {K}, let go in the green', release = 'LET GO {K}!', letGo = 'Let go of {K}',
     move = '{K}: another bolt', moveVR = 'Look at a point or touch it with your hand', moveMouse = 'Point at a bolt',
@@ -103,7 +103,8 @@ function L.needs(D, cfg, blown)
 end
 
 -- Lista kroków. kind: tap = naciśnięcie, hold = przytrzymanie, torque = dokręcanie z momentem
-function L.buildSteps(D, cfg, blown)
+-- hasPart(strefa): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
+function L.buildSteps(D, cfg, blown, hasPart)
   local n, s = L.needs(D, cfg, blown), {}
   local function add(id, at, idx, kind, count, secs) s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs } end
   for _, i in ipairs(n.wheels) do
@@ -122,8 +123,10 @@ function L.buildSteps(D, cfg, blown)
   for _, z in ipairs(n.zones) do
     add('boltsOff', 'zone', z, 'hold', 4, 0.6)
     s[#s].tape = true
-    add('partOff', 'zone', z, 'tap', 1)
-    add('partOn', 'zone', z, 'tap', 1)
+    if not hasPart or hasPart(z) then
+      add('partOff', 'zone', z, 'tap', 1)
+      add('partOn', 'zone', z, 'tap', 1)
+    else add('panel', 'zone', z, 'hold', 1, 3) end
     add('boltsOn', 'zone', z, 'hold', 4, 0.8)
   end
   if n.engine then add('engine', 'engine', 0, 'hold', 1, cfg.ENGINE_SECS) end
@@ -282,25 +285,59 @@ end
 -------------------------------------------------------------------------------
 
 local WHEEL_NODES = { [0] = 'WHEEL_LF', 'WHEEL_RF', 'WHEEL_LR', 'WHEEL_RR' }
-local nodes = {}
+local parts = {}  -- siatki 3D każdej części: { all = { ref... }, main = { ref... } }
 local hidden = {}
+local loose = {}  -- zdjęte koła: kopie leżące obok auta
 
-local function partNode(id)
-  if nodes[id] == nil then
-    local root = ac.findNodes('carRoot:0')
-    local ref
-    if type(id) == 'number' then ref = root:findNodes(WHEEL_NODES[id])
-    else ref = root:findAny('{ ' .. (id == 'z0' and cfg.FRONT_PART or cfg.REAR_PART) .. ' }') end
-    nodes[id] = ref and ref:size() > 0 and ref or false
-    if not nodes[id] then log('part not found in the car model: ' .. tostring(id)) end
+-- To zostaje na aucie po zdjęciu koła
+local function staysOn(name)
+  name = name:upper()
+  for _, w in ipairs({ 'DISC', 'DISK', 'ROTOR', 'CALIPER', 'BRAKE' }) do if name:find(w, 1, true) then return true end end
+  return false
+end
+
+local function collect(list, meshes, filter)
+  for m = 1, meshes:size() do
+    if not filter or filter(meshes, m) then list[#list + 1] = meshes:at(m) end
   end
-  return nodes[id] or nil
+end
+
+-- Gra ignoruje ukrywanie całego węzła koła, dlatego zbieramy pojedyncze siatki
+local function getPart(id)
+  if parts[id] then return parts[id] end
+  local p = { all = {}, main = {} }
+  parts[id] = p
+  local root = ac.findNodes('carRoot:0')
+  if type(id) == 'number' then
+    local wheels = root:findNodes(WHEEL_NODES[id])
+    local function keep(m, i) return not staysOn(m:name(i)) end
+    for n = 1, wheels:size() do collect(p.all, wheels:at(n):findMeshes('?'), keep) end
+    if wheels:size() > 0 then collect(p.main, wheels:at(1):findMeshes('?'), keep) end -- pierwszy model = najdokładniejszy
+    if #p.all == 0 then
+      -- nietypowe nazwy: siatki wielkości koła, wyśrodkowane na piaście
+      local w = my.wheels[id]
+      local rad = w.tyreRadius and w.tyreRadius > 0.1 and w.tyreRadius or 0.32
+      collect(p.all, root:findMeshes('?'), function(m, i)
+        local ref = m:at(i)
+        local c, size = ref:boundingSphere()
+        local pw = c and ref:getParent():getWorldTransformationRaw()
+        return pw and keep(m, i) and size > rad * 0.7 and size < rad * 1.8 and pw:transformPoint(c):distance(w.position) < rad * 0.5
+      end)
+      p.main = p.all
+    end
+  elseif id == 'z0' or id == 'z1' then
+    local names = '{ ' .. (id == 'z0' and cfg.FRONT_PART or cfg.REAR_PART) .. ' }'
+    collect(p.all, root:findMeshes(names))
+    if #p.all == 0 then collect(p.all, root:findNodes(names):findMeshes('?')) end
+  end
+  local names = {}
+  for i, ref in ipairs(p.all) do names[i] = ref:name() end
+  log('part ' .. tostring(id) .. ': ' .. #p.all .. ' meshes ' .. table.concat(names, ', '))
+  return p
 end
 
 local function setPart(id, visible)
-  if id == 'z2' or id == 'z3' then return end
-  local ref = partNode(id)
-  if ref then ref:setVisible(visible) end
+  for _, ref in ipairs(getPart(id).all) do ref:setVisible(visible) end
   hidden[id] = not visible or nil
 end
 
@@ -373,6 +410,70 @@ local function groundY()
   local y = my.wheels[0].contactPoint.y
   for i = 1, 3 do y = math.min(y, my.wheels[i].contactPoint.y) end
   return y
+end
+
+-- Kopia zdjętego koła: zjeżdża z piasty i kładzie się na ziemi za kołem, a przy zakładaniu wraca
+local function dropLoose(i)
+  local w = loose[i]
+  loose[i] = nil
+  if w then for _, n in ipairs(w.nodes) do n.node:dispose() end end
+end
+
+local function wheelMatrix(w, t)
+  local function ease(x) x = math.max(0, math.min(1, x)); return x * x * (3 - 2 * x) end
+  local a, b = ease(t / 0.35), ease((t - 0.3) / 0.7)
+  local pos = w.hub + w.out * (0.4 * a) + (w.rest - w.hub - w.out * 0.4) * b
+  pos.y = pos.y + math.sin(b * math.pi) * 0.12
+  return mat4x4.translation(w.hub * -1):mul(mat4x4.rotation(w.angle * b, w.axis)):mul(mat4x4.translation(pos))
+end
+
+local function moveLoose(w)
+  local m = wheelMatrix(w, w.t)
+  for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(n.base:mul(m)) end
+end
+
+local function takeWheelOff(i)
+  dropLoose(i)
+  local ok, err = pcall(function()
+    local _, s, width = wheelLocal(i)
+    local out = my.bodyTransform:transformVector(vec3(s, 0, 0)):normalize()
+    local fwd = my.bodyTransform:transformVector(vec3(0, 0, 1)):normalize()
+    local hub = my.wheels[i].position:clone()
+    local rest = hub + out * 0.75 - fwd * 0.85
+    rest.y = my.wheels[i].contactPoint.y + width / 2 + 0.01
+    local w = { nodes = {}, hub = hub, out = out, rest = rest, axis = fwd, angle = math.pi / 2, t = 0, dir = 1 }
+    if mat4x4.rotation(w.angle, w.axis):transformVector(out).y < 0 then w.angle = -w.angle end -- felgą do góry
+    loose[i] = w
+    local root = ac.findNodes('dynamicRoot:yes')
+    for k, ref in ipairs(getPart(i).main) do
+      local verts, inds = ref:getVertices(), ref:getIndices()
+      if verts and inds then
+        local node = root:createNode('frpr_wheel_' .. i .. '_' .. k, false)
+        w.nodes[#w.nodes + 1] = { node = node, base = ref:getParent():getWorldTransformationRaw():clone() }
+        local copy = node:createMesh('frpr_mesh_' .. i .. '_' .. k, ref:materialName(), verts, inds, false, false)
+        if copy then copy:assignMaterialFrom(ref) end
+      end
+    end
+    moveLoose(w)
+  end)
+  if not ok then log('wheel copy failed: ' .. tostring(err)); dropLoose(i) end
+  setPart(i, false)
+end
+
+local function putWheelOn(i)
+  local w = loose[i]
+  if w and #w.nodes > 0 then w.dir = -1 else dropLoose(i); setPart(i, true) end
+end
+
+local function updateLoose(dt)
+  for i = 0, 3 do
+    local w = loose[i]
+    if w and (w.dir > 0 and w.t < 1 or w.dir < 0) then
+      w.t = math.max(0, math.min(1, w.t + w.dir * dt / 0.9))
+      moveLoose(w)
+      if w.dir < 0 and w.t <= 0 then dropLoose(i); setPart(i, true) end
+    end
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -477,6 +578,7 @@ local function stopRepair(apply)
   R = nil
   dismissed = true
   I.hover = nil
+  for i = 0, 3 do dropLoose(i) end
   for id in pairs(hidden) do
     if not (type(id) == 'number' and D.lost[id]) then setPart(id, true) end
   end
@@ -491,7 +593,7 @@ local function stopRepair(apply)
 end
 
 local function startRepair()
-  local steps = L.buildSteps(D, cfg, blownNow())
+  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 end)
   if #steps == 0 then return end
   R = { steps = steps, t0 = now, fix = { newTyre = {} }, quit = 0 }
   note = nil
@@ -500,8 +602,8 @@ end
 
 local function finishStep()
   local st = R.step
-  if st.id == 'wheelOff' then setPart(st.idx, false)
-  elseif st.id == 'wheelOn' then D.lost[st.idx] = false; setPart(st.idx, true); R.fix.newTyre[st.idx] = true
+  if st.id == 'wheelOff' then takeWheelOff(st.idx)
+  elseif st.id == 'wheelOn' then D.lost[st.idx] = false; putWheelOn(st.idx); R.fix.newTyre[st.idx] = true
   elseif st.id == 'nutsOn' then
     local bad = 0
     for _, t in ipairs(R.targets) do if t.bad then bad = bad + 1 end end
@@ -582,6 +684,7 @@ local function updateRepair(dt)
   physics.forceUserBrakesFor(0.5, 1)
   for id in pairs(hidden) do setPart(id, false) end -- gra może pokazać część z powrotem przy zmianie LOD
 
+  updateLoose(dt)
   pointSelect()
   if not (I.act and R.started) then
     if I.prev then moveSel(-1) end
@@ -597,7 +700,7 @@ local function updateRepair(dt)
     R.quit = R.quit + dt
     if R.quit > 0.8 then
       R.quit = 0
-      for id in pairs(hidden) do if type(id) == 'number' then say(T('quitNo'), 2, YELLOW); return end end
+      for id in pairs(hidden) do if type(id) == 'number' and not D.lost[id] then say(T('quitNo'), 2, YELLOW); return end end
       if R.step.at == 'wheel' and R.step.id ~= 'nutsOff' then say(T('quitNo'), 2, YELLOW); return end
       stopRepair(true)
       return
@@ -925,7 +1028,7 @@ end
 ac.onOnlineWelcome(function(_, config)
   cfg = L.readConfig(function(k, d) return config:get('FR_PIT_REPAIR', k, d) end)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
-  nodes = {}
+  parts = {}
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
 end)
 

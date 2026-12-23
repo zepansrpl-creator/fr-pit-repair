@@ -1,4 +1,4 @@
-# FR Pit Repair 0.1.0 (wersja testowa)
+# FR Pit Repair 0.2.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -9,12 +9,14 @@ Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego bok
 
 ```ini
 [SCRIPT_...]
-SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/fr_pit_repair.lua"
+SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/v0.2.0/fr_pit_repair.lua"
 
 [FR_PIT_REPAIR]
 LANGUAGE = PL
 TEST_MODE = 1
 ```
+
+   Adres zawiera numer wersji. Nową wersję włączasz, zmieniając numer w adresie.
 
 3. Ustaw na serwerze uszkodzenia (Damage) powyżej 0%.
 4. Na prawdziwy wyścig ustaw `TEST_MODE = 0`.
@@ -55,10 +57,11 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.1.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.2.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
-- [ ] Koło i zderzak znikają po zdjęciu i wracają po założeniu.
+- [ ] Zdjęte koło kładzie się obok auta, a przy zakładaniu wraca na piastę.
+- [ ] Tarcza hamulcowa i zawieszenie zostają na aucie.
 - [ ] Po naprawie paliwo i zużycie pozostałych opon są takie jak przed nią.
 - [ ] Prawdziwa kraksa: zawieszenie jest naprawione, auto jedzie prosto.
 - [ ] Zwykły pit stop (paliwo, opony) nie naprawia nadwozia.
@@ -69,10 +72,15 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Znane ograniczenia
 
-- Auto nie unosi się na lewarku, a zdjęte części znikają zamiast leżeć obok.
-- Zderzak znika tylko w autach, w których jest osobną częścią o rozpoznanej nazwie. Naprawa działa i bez tego.
+- Auto nie unosi się na lewarku.
+- Zderzak da się zdjąć tylko w autach, w których jest osobną częścią o rozpoznanej nazwie. W pozostałych (np. Peugeot 106 Copa) jest jeden krok „Wymień uszkodzoną część”.
 - Inni kierowcy nie widzą zdejmowanych części.
 - CSP nie ma osobnej naprawy zawieszenia, więc skrypt resetuje stan auta, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
 - Opis CSP mówi, że położenie dłoni w VR jest dokładne tylko na sprzęcie Oculus. Na innych goglach wybieraj śruby wzrokiem.
+
+## Zmiany
+
+- **0.2.0**: zdjęte koło naprawdę schodzi z auta i leży obok (wcześniej zostawało na miejscu); osobny krok dla aut ze zderzakiem wtopionym w karoserię; w logu nazwy znalezionych części.
+- **0.1.0**: pierwsza wersja testowa.
 
 (c) 2026 Maciej Szczepaniak. Wszelkie prawa zastrzeżone.

@@ -9,8 +9,20 @@ V.__sub = function(a, b) return vec3(a.x - b.x, a.y - b.y, a.z - b.z) end
 V.__mul = function(a, b) return vec3(a.x * b, a.y * b, a.z * b) end
 function V:length() return math.sqrt(self.x ^ 2 + self.y ^ 2 + self.z ^ 2) end
 function V:normalize() local l = self:length(); if l > 0 then self.x, self.y, self.z = self.x / l, self.y / l, self.z / l end return self end
+function V:clone() return vec3(self.x, self.y, self.z) end
 function V:dot(b) return self.x * b.x + self.y * b.y + self.z * b.z end
 function V:distance(b) return (self - b):length() end
+local M = {}; M.__index = M -- przekształcenia jako funkcje, w kolejności: najpierw self, potem argument
+local function mk(f) return setmetatable({ f = f }, M) end
+function M:transformPoint(p) return self.f(p) end
+function M:transformVector(p) return self.f(p) - self.f(vec3()) end
+function M:mul(b) local f, g = self.f, b.f; return mk(function(p) return g(f(p)) end) end
+function M:set(b) self.f = b.f end
+function M:clone() return mk(self.f) end
+mat4x4 = { translation = function(o) return mk(function(p) return p + o end) end,
+  rotation = function(a, x) return mk(function(p) local c, s = math.cos(a), math.sin(a)
+    local cr = vec3(x.y * p.z - x.z * p.y, x.z * p.x - x.x * p.z, x.x * p.y - x.y * p.x)
+    return p * c + cr * s + x * (x:dot(p) * (1 - c)) end) end }
 local V2 = {}
 function vec2(x, y) return setmetatable({ x = x or 0, y = y or 0 }, V2) end
 V2.__mul = function(a, b) return vec2(a.x * b, a.y * b) end
@@ -34,7 +46,7 @@ end
 
 ---------------------------------------------------------------- gra
 local E
-local function mat() return { transformPoint = function(_, p) return vec3(p.x, p.y, p.z) end } end
+local function mat() return mk(function(p) return vec3(p.x, p.y, p.z) end) end
 local function boot(opt)
   opt = opt or {}
   E = { keys = {}, pad = {}, btn = {}, calls = {}, text = {}, timers = {}, vis = {}, quads = 0, cam = nil, t = 0,
@@ -52,10 +64,31 @@ local function boot(opt)
     windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
     { active = true, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } } } }
-  local function ref(name)
-    return { size = function() return 1 end, setVisible = function(_, v) E.vis[name] = v end,
-      findNodes = function(_, f) return ref(f) end, findAny = function(_, f) return ref(f:find('FRONT') and 'FRONT' or 'REAR') end }
+  -- model auta jak w Peugeocie 106: ukrywanie węzła nic nie daje, liczą się siatki; tarcza jest w węźle koła
+  E.copies = {}
+  local TREE = { WHEEL_LF = { 'TYRE_LF', 'RIM_LF' }, WHEEL_RF = { 'TYRE_RF', 'RIM_RF', 'DISC_RF' }, WHEEL_LR = {}, WHEEL_RR = {} }
+  local function set(names, isMesh)
+    local s = {}
+    function s:size() return #names end
+    function s:name(i) return names[i or 1] end
+    function s:at(i) return set({ names[i] }, isMesh) end
+    function s:setVisible(v) if isMesh then for _, n in ipairs(names) do E.vis[n] = v end end end
+    function s:getVertices() return {} end
+    function s:getIndices() return {} end
+    function s:materialName() return 'mat' end
+    function s:getParent() return { getWorldTransformationRaw = function() return mat4x4.translation(vec3(-0.8, 0.33, 1.3)) end } end
+    function s:findMeshes(f)
+      local r = {}
+      for _, n in ipairs(names) do if n == 'ROOT' then if f:find('FRONT') and not E.noBumper then r[1] = 'FRONT' end else for _, m in ipairs(TREE[n] or {}) do r[#r + 1] = m end end end
+      return set(r, true)
+    end
+    function s:findNodes(f) return set(TREE[f] and { f } or {}, false) end
+    function s:createNode() local n = { m = mat() }; E.copies[#E.copies + 1] = n
+      function n:getTransformationRaw() return n.m end; function n:dispose() n.dead = true end
+      function n:createMesh() n.mesh = true; return { assignMaterialFrom = function() n.mat = true end } end; return n end
+    return s
   end
+  local function ref() return set({ 'ROOT' }, false) end
   ac = { getSim = function() return E.sim end, getCar = function() return E.car end, storage = function(d) return d end, log = function() end,
     ControlButton = function(id) local b = {}; E.btn[id:match('/(.*)')] = b
       function b:configured() return b.name ~= nil end; function b:down() return b.on or false end; function b:boundTo() return b.name end
@@ -104,7 +137,7 @@ local function robot(set, nm)
   local on, seen = false, {}
   run(120, function()
     local s = table.concat(E.text, '|')
-    for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wymień wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część' }) do if s:find(k, 1, true) then seen[k] = true end end
+    for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wymień wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
     if s:find('Puść ', 1, true) then on = false
     elseif s:find('PUŚĆ', 1, true) then on = false
     elseif nm and s:find('puść na zielonym', 1, true) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
@@ -125,10 +158,20 @@ local seen = robot(function(v) E.keys.sp = v end)
 check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wymień wahacz'] and seen['Dokręć nakrętki'] and seen['Zdejmij część'] and seen['Przykręć nową część'])
 run(3)
 check('pełny reset raz', calls('reset') == 1); check('paliwo oddane', E.car.fuel == 33)
-check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.WHEEL_RF == true); check('zderzak widoczny', E.vis.FRONT == true)
-check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
+check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('zderzak widoczny', E.vis.FRONT == true)
+check('tarcza zostaje', E.vis.DISC_RF == nil); check('kopie usunięte', #E.copies == 2 and E.copies[1].dead and E.copies[2].dead); check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
 do local km = {}; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' then km[c[3]] = c[4] end end
   check('zużycie opon', km[1] == 0 and km[0] == 10 and km[2] == 12) end
+
+-- 1b. zdjęte koło leży obok, felgą do góry; zderzak wtopiony w karoserię
+boot(); E.noBumper = true; crash(60, 0.5); park(); E.keys.sp = true; run(0.7); E.keys.sp = nil; run(0.1)
+for _ = 1, 5 do E.keys.sp = true; run(0.62); E.keys.sp = nil; run(0.05) end
+E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.2)
+check('koło znika od razu', E.vis.TYRE_RF == false and E.vis.RIM_RF == false); run(1.2)
+do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.45) < 0.01)
+  check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.mesh and c.mat) end
+seen = robot(function(v) E.keys.sp = v end); check('zderzak bez osobnej części', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
+check('koło wróciło', E.vis.RIM_RF == true)
 
 -- 2. podpowiedzi zmieniają się z urządzeniem
 boot(); crash(60); park(); E.pad.R = true; run(0.05); E.pad.R = nil; run(0.05); check('pad: A', shown('A') and not shown('SPACJA'))
@@ -157,8 +200,8 @@ boot({ cfg = { BLOCK_AUTO_REPAIR = 0 } }); crash(60, 0.5); E.car.damage[0] = 0; 
 -- 7. luźne nakrętki: koło odpada, potem można założyć nowe
 boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); run(0.5)
 E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 150, 42
-run(10); check('ostrzeżenie', true); run(40); check('koło odpadło', calls('blowTyres') == 1 and E.vis.WHEEL_RF == false)
-park(); check('pyta o koło', shown('prawy przód')); robot(function(v) E.keys.sp = v end); run(2); check('nowe koło', E.vis.WHEEL_RF == true)
+run(10); check('ostrzeżenie', true); run(40); check('koło odpadło', calls('blowTyres') == 1 and E.vis.RIM_RF == false)
+park(); check('pyta o koło', shown('prawy przód')); robot(function(v) E.keys.sp = v end); run(2); check('nowe koło', E.vis.RIM_RF == true)
 
 -- 8. VR: wzrok + spust, dotyk dłonią, panel 3D, horyzont poziomo
 boot({ vr = true }); E.car.suspensionDamage[1] = 0.5; run(2); park(); check('VR: panel 3D', E.quads > 0 and shown('SPUST'))
