@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.4.1'
+local VERSION = '0.5.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -32,8 +32,14 @@ L.DEFAULTS = {
   JACK_PUMPS = 6,          -- ile razy trzeba pompnąć
   JACK_LIFT_M = 0.1,       -- na ile metrów unosi się auto
   CUT_BUMPERS = 1,         -- 1 = gdy zderzak jest wtopiony w karoserię, skrypt wycina go z modelu
-  FRONT_CUT_M = 0.5,       -- wysokość cięcia przedniego zderzaka (metry od ziemi)
-  REAR_CUT_M = 0.6,        -- to samo dla tylnego
+  FRONT_CUT_M = 0,         -- wysokość cięcia przedniego zderzaka (metry od ziemi), 0 = dobierz do auta
+  REAR_CUT_M = 0,          -- to samo dla tylnego
+  WING_PART = '?REAR_WING?, ?SPOILER?, ?WING_REAR?, ?ALERON?, EXT_WING?',
+  WING_MIN = 40,           -- od jakiego uszkodzenia tyłu (km/h) do wymiany jest też spojler
+  GLASS_MIN = 40,          -- to samo dla szyby, gdy gra nie mówi, czy pękła (uszkodzenie przodu)
+  MANUAL_PIT = 1,          -- 1 = mechanicy gry nie tankują, kierowca robi to sam
+  FUEL_LPS = 3,            -- litry na sekundę przy ręcznym tankowaniu
+  FUEL_SIDE = 'R',         -- strona wlewu: L albo R
   TEST_MODE = 0,           -- 1 = przyciski symulacji kraksy w panelu
 }
 
@@ -56,7 +62,7 @@ end
 -- {K} = nazwa klawisza lub przycisku urządzenia, którego kierowca właśnie używa
 L.TEXT = {
   PL = {
-    title = 'Naprawa auta', prompt = 'Auto jest uszkodzone', promptAct = 'Przytrzymaj {K}, żeby zacząć naprawę',
+    title = 'Naprawa auta', prompt = 'Auto jest uszkodzone',
     jackIn = 'Wsuń podnośnik', jackUp = 'Podnieś auto', jackDown = 'Opuść auto', pump = 'Pompuj: naciskaj {K}',
     nutsOff = 'Odkręć nakrętki', wheelOff = 'Zdejmij koło', armOff = 'Odkręć wahacz', armOut = 'Wyjmij krzywy wahacz', armIn = 'Załóż nowy wahacz',
     armOn = 'Dokręć wahacz', wheelOn = 'Załóż koło', nutsOn = 'Dokręć nakrętki',
@@ -70,13 +76,21 @@ L.TEXT = {
     ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
     crash = 'Uszkodzenia: %s. Zjedź do boksu.', wobble = 'Koło jest luźne, zjedź do boksu!', lost = 'Koło odpadło!',
     pitBusy = 'Poczekaj, aż mechanicy skończą',
+    service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
+    start = 'Zacznij', jobs = 'prace: %d', nothing = 'nic nie wybrano', fixIt = 'wymień', leave = 'zostaw', tight = 'dokręć', newT = 'nowe: %s', oldT = 'zostaw stare', noWheel = 'brak koła',
+    allWheels = 'Wszystkie koła', mWheel = 'Koło: %s', mArm = 'Wahacz: %s', mZone = 'Nadwozie: %s', mFuel = 'Paliwo (jest %d L)', mWing = 'Spojler', mGlass = 'Przednia szyba', mEngine = 'Silnik', full = 'do pełna',
+    menuKeys = 'Góra/dół: wybierz    Lewo/prawo: zmień    {K}: zmień lub zacznij', menuWheel = '{K}: zmień lub zacznij', menuVR = 'Spójrz na wiersz albo użyj gałki. {K}: zmień lub zacznij', menuMouse = 'Kliknij wiersz, żeby zmienić',
+    wheelOnNew = 'Załóż nowe koło: %s', wheelOnOld = 'Załóż stare koło',
+    wingOff = 'Odkręć spojler', wingOut = 'Zdejmij spojler', wingIn = 'Załóż nowy spojler', wingOn = 'Przykręć spojler',
+    sealOff = 'Przetnij klej szyby', glassOut = 'Wyjmij pękniętą szybę', glassIn = 'Włóż nową szybę', sealOn = 'Wklej szybę',
+    capOff = 'Otwórz wlew paliwa', fuel = 'Tankuj', capOn = 'Zamknij wlew paliwa', fuelHold = 'Trzymaj {K}: tankowanie', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
-    test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Jedno i drugie', testClear = 'Wyczyść uszkodzenia',
+    test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód i szybę', testRear = 'Rozbij tył', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Wszystko', testClear = 'Wyczyść uszkodzenia',
   },
   EN = {
-    title = 'Car repair', prompt = 'Your car is damaged', promptAct = 'Hold {K} to start the repair',
+    title = 'Car repair', prompt = 'Your car is damaged',
     jackIn = 'Slide the jack in', jackUp = 'Raise the car', jackDown = 'Lower the car', pump = 'Pump: keep pressing {K}',
     nutsOff = 'Undo the wheel nuts', wheelOff = 'Take the wheel off', armOff = 'Undo the suspension arm', armOut = 'Take the bent arm out', armIn = 'Fit the new arm',
     armOn = 'Tighten the arm', wheelOn = 'Fit the wheel', nutsOn = 'Tighten the wheel nuts',
@@ -90,15 +104,24 @@ L.TEXT = {
     ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', strip = 'Stripped thread!', done = 'Repair finished: %s',
     crash = 'Damage: %s. Head for the pits.', wobble = 'Loose wheel, come to the pits!', lost = 'You lost a wheel!',
     pitBusy = 'Wait for the crew to finish',
+    service = 'Pit box: tyres, fuel, repairs', serviceAct = 'Hold {K} to open the job list', menu = 'What are you doing in the pits?',
+    start = 'Start', jobs = 'jobs: %d', nothing = 'nothing selected', fixIt = 'replace', leave = 'leave it', tight = 'tighten', newT = 'new: %s', oldT = 'keep the old one', noWheel = 'no wheel',
+    allWheels = 'All wheels', mWheel = 'Wheel: %s', mArm = 'Suspension arm: %s', mZone = 'Bodywork: %s', mFuel = 'Fuel (%d L now)', mWing = 'Rear wing', mGlass = 'Windscreen', mEngine = 'Engine', full = 'fill up',
+    menuKeys = 'Up/down: select    Left/right: change    {K}: change or start', menuWheel = '{K}: change or start', menuVR = 'Look at a row or use the stick. {K}: change or start', menuMouse = 'Click a row to change it',
+    wheelOnNew = 'Fit the new wheel: %s', wheelOnOld = 'Refit the old wheel',
+    wingOff = 'Undo the rear wing', wingOut = 'Take the wing off', wingIn = 'Fit the new wing', wingOn = 'Bolt the wing on',
+    sealOff = 'Cut the windscreen seal', glassOut = 'Take the cracked glass out', glassIn = 'Fit the new windscreen', sealOn = 'Glue the windscreen in',
+    capOff = 'Open the fuel cap', fuel = 'Refuel', capOn = 'Close the fuel cap', fuelHold = 'Hold {K}: refuelling', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
-    test = 'Test (park in your own box):', testFront = 'Smash the front', testWheel = 'Bend the front right wheel', testAll = 'Both', testClear = 'Clear damage',
+    test = 'Test (park in your own box):', testFront = 'Smash the front and windscreen', testRear = 'Smash the rear', testWheel = 'Bend the front right wheel', testAll = 'Everything', testClear = 'Clear damage',
   },
 }
 
 function L.newDamage()
-  return { body = { [0] = 0, 0, 0, 0 }, susp = { [0] = 0, 0, 0, 0 }, lost = { [0] = false, false, false, false }, engine = 1000 }
+  return { body = { [0] = 0, 0, 0, 0 }, susp = { [0] = 0, 0, 0, 0 }, lost = { [0] = false, false, false, false }, engine = 1000,
+    wing = false, wingKeeps = 0, glass = false }
 end
 
 -- Co wymaga naprawy. blown: przebite opony odczytane z gry na żywo.
@@ -109,47 +132,88 @@ function L.needs(D, cfg, blown, risk)
     if D.susp[i] >= cfg.SUSP_MIN or D.lost[i] or (blown and blown[i]) or (risk and risk[i] > 0) then n.wheels[#n.wheels + 1] = i end
     if D.body[i] >= cfg.BODY_MIN then n.zones[#n.zones + 1] = i end
   end
-  n.any = n.engine or #n.wheels > 0 or #n.zones > 0
+  n.any = n.engine or #n.wheels > 0 or #n.zones > 0 or D.wing or D.glass
   return n
 end
 
--- Lista kroków. kind: tap = naciśnięcie, pump = kolejne naciśnięcia, hold = przytrzymanie, torque = dokręcanie z momentem
--- hasPart(strefa): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
-function L.buildSteps(D, cfg, blown, hasPart, risk, strip)
-  local n, s = L.needs(D, cfg, blown, risk), {}
+-- Plan pracy: co kierowca chce zrobić.
+-- wheel[i]: nil = zostaw, 'tight' = tylko dokręć, liczba = nowe koło z mieszanką o tym numerze
+-- arm[i], zone[z], wing, glass, engine: tak/nie; fuel: ile litrów dolać
+function L.defaultPlan(D, cfg, blown, risk, compound)
+  local n = L.needs(D, cfg, blown, risk)
+  local p = { wheel = {}, arm = {}, zone = {}, wing = D.wing, glass = D.glass, engine = n.engine, fuel = 0 }
+  for i = 0, 3 do
+    p.arm[i] = D.susp[i] >= cfg.SUSP_MIN
+    if D.lost[i] or (blown and blown[i]) then p.wheel[i] = compound or 0
+    elseif risk and risk[i] > 0 and not p.arm[i] then p.wheel[i] = 'tight' end
+  end
+  for _, z in ipairs(n.zones) do p.zone[z] = true end
+  return p
+end
+
+-- Lista kroków. kind: tap = naciśnięcie, pump = kolejne naciśnięcia, hold = przytrzymanie, torque = dokręcanie z momentem, fuel = tankowanie
+-- hasPart(id): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
+function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
+  local s = {}
   local function add(id, at, idx, kind, count, secs) s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs } end
-  for _, i in ipairs(n.wheels) do
-    if cfg.USE_JACK ~= 0 then
-      add('jackIn', 'wheel', i, 'tap', 1)
-      add('jackUp', 'wheel', i, 'pump', 1)
+  for i = 0, 3 do
+    local want, arm = plan.wheel[i], plan.arm[i]
+    if D.lost[i] and arm and type(want) ~= 'number' then want = compound or 0 end -- bez koła nie da się wyjechać
+    local off = arm or type(want) == 'number'
+    if off or want == 'tight' then
+      if cfg.USE_JACK ~= 0 then
+        add('jackIn', 'wheel', i, 'tap', 1)
+        add('jackUp', 'wheel', i, 'pump', 1)
+      end
+      if not off and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 1.5) end
+      if off and not D.lost[i] then
+        add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, 0.6)
+        add('wheelOff', 'wheel', i, 'tap', 1)
+      end
+      if arm then
+        add('armOff', 'wheel', i, 'hold', 2, 0.8)
+        add('armOut', 'wheel', i, 'tap', 1)
+        add('armIn', 'wheel', i, 'tap', 1)
+        add('armOn', 'wheel', i, 'hold', 2, 0.8)
+      end
+      if off then
+        add('wheelOn', 'wheel', i, 'tap', 1)
+        s[#s].tyre = type(want) == 'number' and want or nil
+      end
+      add('nutsOn', 'wheel', i, 'torque', cfg.NUTS)
+      if cfg.USE_JACK ~= 0 then add('jackDown', 'wheel', i, 'hold', 1, 1.5) end
     end
-    -- samo luźne koło: wystarczy dokręcić, bez zdejmowania
-    local only = risk and risk[i] > 0 and D.susp[i] < cfg.SUSP_MIN and not D.lost[i] and not (blown and blown[i])
-    if only and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 1.5) end
-    if not D.lost[i] and not only then
-      add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, 0.6)
-      add('wheelOff', 'wheel', i, 'tap', 1)
-    end
-    if D.susp[i] >= cfg.SUSP_MIN then
-      add('armOff', 'wheel', i, 'hold', 2, 0.8)
-      add('armOut', 'wheel', i, 'tap', 1)
-      add('armIn', 'wheel', i, 'tap', 1)
-      add('armOn', 'wheel', i, 'hold', 2, 0.8)
-    end
-    if not only then add('wheelOn', 'wheel', i, 'tap', 1) end
-    add('nutsOn', 'wheel', i, 'torque', cfg.NUTS)
-    if cfg.USE_JACK ~= 0 then add('jackDown', 'wheel', i, 'hold', 1, 1.5) end
   end
-  for _, z in ipairs(n.zones) do
-    add('boltsOff', 'zone', z, 'hold', 4, 0.6)
-    s[#s].tape = true
-    if not hasPart or hasPart(z) then
-      add('partOff', 'zone', z, 'tap', 1)
-      add('partOn', 'zone', z, 'tap', 1)
-    else add('panel', 'zone', z, 'hold', 1, 3) end
-    add('boltsOn', 'zone', z, 'hold', 4, 0.8)
+  for z = 0, 3 do
+    if plan.zone[z] then
+      add('boltsOff', 'zone', z, 'hold', 4, 0.6)
+      s[#s].tape = true
+      if not hasPart or hasPart('z' .. z) then
+        add('partOff', 'zone', z, 'tap', 1)
+        add('partOn', 'zone', z, 'tap', 1)
+      else add('panel', 'zone', z, 'hold', 1, 3) end
+      add('boltsOn', 'zone', z, 'hold', 4, 0.8)
+    end
   end
-  if n.engine then add('engine', 'engine', 0, 'hold', 1, cfg.ENGINE_SECS) end
+  if plan.wing then
+    add('wingOff', 'wing', 0, 'hold', 2, 0.8)
+    add('wingOut', 'wing', 0, 'tap', 1)
+    add('wingIn', 'wing', 0, 'tap', 1)
+    add('wingOn', 'wing', 0, 'hold', 2, 0.8)
+  end
+  if plan.glass then
+    add('sealOff', 'glass', 0, 'hold', 4, 0.7)
+    add('glassOut', 'glass', 0, 'tap', 1)
+    add('glassIn', 'glass', 0, 'tap', 1)
+    add('sealOn', 'glass', 0, 'hold', 4, 0.9)
+  end
+  if plan.engine then add('engine', 'engine', 0, 'hold', 1, cfg.ENGINE_SECS) end
+  if (plan.fuel or 0) > 0 then
+    add('capOff', 'fuel', 0, 'tap', 1)
+    add('fuel', 'fuel', 0, 'fuel', 1)
+    s[#s].litres = plan.fuel
+    add('capOn', 'fuel', 0, 'tap', 1)
+  end
   return s
 end
 
@@ -216,16 +280,128 @@ function L.insideModel(path)
   return { path[1], path[2], path[3] } -- korzeń nierozpoznany: wystarczą nazwy najbliżej siatki
 end
 
+-- Dzieli siatkę na osobne panele: trójkąty połączone wspólnymi wierzchołkami (z dokładnością do 1 mm)
+function L.islands(xs, ys, zs, n, ir, count)
+  local floor, seen, weld, up, m = math.floor, {}, {}, {}, 0
+  for v = 0, n - 1 do
+    local key = (floor((xs[v] + 8) * 1000 + 0.5) * 16384 + floor((ys[v] + 8) * 1000 + 0.5)) * 16384 + floor((zs[v] + 8) * 1000 + 0.5)
+    local id = seen[key]
+    if not id then m = m + 1; id = m; seen[key] = m; up[m] = m end
+    weld[v] = id
+  end
+  local function find(a)
+    while up[a] ~= a do up[a] = up[up[a]]; a = up[a] end
+    return a
+  end
+  for t = 0, count - 3, 3 do
+    local a, b, c = find(weld[ir[t]]), find(weld[ir[t + 1]]), find(weld[ir[t + 2]])
+    up[b] = a
+    c = find(c)
+    if c ~= a then up[c] = a end
+  end
+  local list, byRoot = {}, {}
+  for t = 0, count - 3, 3 do
+    local root = find(weld[ir[t]])
+    local s = byRoot[root]
+    if not s then
+      s = { tris = {}, area = 0, x0 = 99, y0 = 99, z0 = 99, x1 = -99, y1 = -99, z1 = -99 }
+      byRoot[root] = s
+      list[#list + 1] = s
+    end
+    local k = #s.tris
+    for q = 0, 2 do
+      local v = ir[t + q]
+      s.tris[k + q + 1] = v
+      local x, y, z = xs[v], ys[v], zs[v]
+      if x < s.x0 then s.x0 = x end; if x > s.x1 then s.x1 = x end
+      if y < s.y0 then s.y0 = y end; if y > s.y1 then s.y1 = y end
+      if z < s.z0 then s.z0 = z end; if z > s.z1 then s.z1 = z end
+    end
+    s.area = s.area + L.triArea(xs, ys, zs, ir[t], ir[t + 1], ir[t + 2])
+  end
+  return list
+end
+
+function L.triArea(xs, ys, zs, a, b, c)
+  local ux, uy, uz, vx, vy, vz = xs[b] - xs[a], ys[b] - ys[a], zs[b] - zs[a], xs[c] - xs[a], ys[c] - ys[a], zs[c] - zs[a]
+  local p, q, r = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+  return math.sqrt(p * p + q * q + r * r) / 2
+end
+
+-- Spojler: szeroki, płaski i wąski panel wysoko za tylną osią, a do niego płetwy, wsporniki i naklejki
+-- g = { axle, rad, wheelY, width }; axle i z liczone tak, że tył jest dodatni
+function L.pickWing(list, g)
+  local best
+  for _, s in ipairs(list) do
+    local mid = -(s.z0 + s.z1) / 2
+    if not s.light and mid > g.axle + 0.1 and s.x1 - s.x0 > g.width * 0.62 and s.y1 - s.y0 < 0.35 and s.z1 - s.z0 < 0.5
+      and s.y0 > g.wheelY + 0.3 and s.area > 0.15 and (not best or s.y1 > best.y1) then best = s end
+  end
+  if not best then return nil end
+  local r = {}
+  for _, s in ipairs(list) do
+    if s.x0 > best.x0 - 0.08 and s.x1 < best.x1 + 0.08 and s.z0 > best.z0 - 0.15 and s.z1 < best.z1 + 0.15
+      and s.y0 > best.y0 - 0.5 and s.y1 > best.y0 - 0.02 and s.y1 < best.y1 + 0.15 then r[s] = 'all' end
+  end
+  return r
+end
+
+-- Zderzak: osobne panele przed osią schodzą w całości, a z reszty karoserii wycinamy dolny fragment
+-- g = { k = 1 przód / -1 tył, axle, rad, y = wysokość z ustawień albo nil, fallback, open = auto z odkrytymi kołami, width }
+function L.pickEnd(list, g, taken)
+  local zone, y = g.axle + g.rad + 0.03, g.y
+  local function ends(s) if g.k > 0 then return s.z0, s.z1 end return -s.z1, -s.z0 end
+  if g.open then y = 99
+  elseif not y then
+    for _, s in ipairs(list) do -- tuż pod światłami
+      local a = ends(s)
+      if s.light and a > g.axle and s.y0 > 0.38 and s.y1 < 1 then y = math.min(y or 9, s.y0 - 0.01) end
+    end
+    y = y and math.min(0.7, y) or g.fallback
+  end
+  local r, low, high = {}, 99, -99
+  for _, s in ipairs(list) do
+    local a, b = ends(s)
+    if b > zone and not s.light and not (taken and taken[s]) then
+      if a > g.axle - 0.1 then
+        if (a + b) / 2 > zone - 0.12 and (s.y0 + s.y1) / 2 < y then
+          r[s] = 'all'
+          if s.x1 - s.x0 > g.width * 0.7 then low, high = math.min(low, s.y0), math.max(high, s.y1) end
+        end
+      else r[s] = 'cut' end
+    end
+  end
+  -- panel z otworami na lampy: lampy schodzą razem z nim
+  for _, s in ipairs(list) do
+    local a, b = ends(s)
+    if s.light and (g.open or high > y + 0.17) and (a + b) / 2 > g.axle + 0.2 and s.y1 < high + 0.02 and s.y0 > low then r[s] = 'all' end
+  end
+  return r, { z = zone, y = y }
+end
+
 -- Czy siatka o takiej ścieżce nazw to nadwozie (a nie wnętrze, szyby, lampy ani koła)
 function L.isBodywork(path)
   for _, n in ipairs(path) do
     if n:find('^INT_') then return false end
-    for _, w in ipairs({ 'WHEEL', 'SUSP', 'STEER', 'COCKPIT', 'DRIVER', 'INTERIOR', 'SEAT', 'LIGHT', 'BULB', 'BLINK',
-      'REFLECT', 'GLASS', 'CRYST', 'WIPER', 'MIRROR', 'FRPR_' }) do
+    for _, w in ipairs({ 'WHEEL', 'SUSP', 'STEER', 'COCKPIT', 'DRIVER', 'INTERIOR', 'SEAT', 'LIGHT', 'BULB', 'BLINK', 'WINDOW', 'ENGINE', 'CHASSIS', 'RADIATOR',
+      'REFLECT', 'GLASS', 'CRYST', 'WIPER', 'MIRROR', 'LENS', 'WINDSC', 'FRPR_' }) do
       if n:find(w, 1, true) then return false end
     end
   end
   return true
+end
+
+-- Lampy i ich szyby (pomagają ustalić wysokość cięcia)
+function L.isLamp(path)
+  for _, n in ipairs(path) do
+    for _, w in ipairs({ 'WHEEL', 'SUSP', 'STEER', 'COCKPIT', 'DRIVER', 'INTERIOR', 'SEAT', 'MIRROR', 'FRPR_', 'DAMAGE_GLASS', 'WINDSC' }) do
+      if n:find(w, 1, true) then return false end
+    end
+  end
+  for _, w in ipairs({ 'LIGHT', 'BULB', 'BLINK', 'REFLECT', 'GLASS', 'CRYST', 'LAMP', 'LENS' }) do
+    if path[1]:find(w, 1, true) or path[2] and path[2]:find(w, 1, true) then return true end
+  end
+  return false
 end
 
 function L.tubes(paths, radius) -- rurki o 8 bokach wzdłuż łamanych; zwraca wierzchołki i indeksy
@@ -276,8 +452,11 @@ local steering = false            -- skrypt przesuwa kierownicę
 local now = 0
 local R = nil                     -- trwająca naprawa
 local J = nil                     -- podnośnik
+local M = nil                     -- lista prac do wyboru
 local note = nil                  -- krótki komunikat { text, till, color }
 local startHold = 0
+local boxTime = 0                 -- jak długo auto stoi w boksie
+local lastFuel = nil
 local lastReapply = 0
 
 local function T(key, ...)
@@ -332,15 +511,26 @@ local function poll()
   local kb = not uis.wantCaptureKeyboard
   local function key(k) return kb and ac.isKeyDown(k) end
   local raw = {
-    kb = { act = key(K.Space), prev = key(K.Left), next = key(K.Right), quit = key(K.Back), tape = key(K.T) },
-    pad = { act = padDown(G.A), prev = padDown(G.DPadLeft), next = padDown(G.DPadRight), quit = padDown(G.B), tape = padDown(G.X) },
+    kb = { act = key(K.Space), prev = key(K.Left), next = key(K.Right), up = key(K.Up), down = key(K.Down), quit = key(K.Back), tape = key(K.T) },
+    pad = { act = padDown(G.A), prev = padDown(G.DPadLeft), next = padDown(G.DPadRight), up = padDown(G.DPadUp), down = padDown(G.DPadDown), quit = padDown(G.B), tape = padDown(G.X) },
     wheel = { act = B.act:down(), prev = B.prev:down(), next = B.next:down(), quit = B.quit:down(), tape = false },
   }
   local vr = sim.isVRConnected and ac.getVR() or nil
   if vr then
-    local a = false
-    for h = 0, 1 do if vr.hands[h].active and trigger(vr.hands[h]) > 0.5 then a = true end end
-    raw.vr = { act = a }
+    raw.vr = {}
+    for h = 0, 1 do
+      local hand = vr.hands[h]
+      if hand.active then
+        if trigger(hand) > 0.5 then raw.vr.act = true end
+        local x, y = hand.thumbstick and hand.thumbstick.x or 0, hand.thumbstick and hand.thumbstick.y or 0
+        if sim.isOpenVRMode or sim.isOpenXRMode then
+          local a = hand.openVRAxis[0]
+          if a and math.abs(a.x) + math.abs(a.y) > math.abs(x) + math.abs(y) then x, y = a.x, a.y end
+        end
+        if math.abs(y) > 0.6 and math.abs(y) > math.abs(x) then raw.vr[y > 0 and 'up' or 'down'] = true
+        elseif math.abs(x) > 0.6 then raw.vr[x > 0 and 'next' or 'prev'] = true end
+      end
+    end
   elseif not uis.wantCaptureMouse then
     raw.mouse = { act = uis.isMouseLeftKeyDown and (I.hover ~= nil or I.mouseHeld) }
   end
@@ -349,14 +539,16 @@ local function poll()
   for _, d in ipairs({ 'kb', 'pad', 'wheel', 'mouse', 'vr' }) do
     local v = raw[d]
     if v then
-      for _, a in ipairs({ 'act', 'prev', 'next', 'quit', 'tape' }) do
+      for _, a in ipairs({ 'act', 'prev', 'next', 'up', 'down', 'quit', 'tape' }) do
         if v[a] then r[a] = true; dev = d end
       end
     end
   end
-  for _, a in ipairs({ 'prev', 'next' }) do
-    I[a] = r[a] and not I.was[a] or false
-    I.was[a] = r[a]
+  for _, a in ipairs({ 'prev', 'next', 'up', 'down', 'press' }) do
+    local on = r[a == 'press' and 'act' or a]
+    I[a] = on and not I.was[a] or false
+    if on and I.was[a] and a ~= 'press' and M and now > I.was[a] then I[a], I.was[a] = true, now + 0.07 end -- przytrzymana strzałka
+    if not on then I.was[a] = nil elseif not I.was[a] then I.was[a] = now + 0.4 end
   end
   I.act, I.quit, I.tape, I.vr, I.ui = r.act or false, r.quit or false, r.tape or false, vr, uis
 end
@@ -409,6 +601,52 @@ local function collect(list, meshes, filter)
 end
 
 -- Gra ignoruje ukrywanie całego węzła koła, dlatego zbieramy pojedyncze siatki
+-- Położenie wierzchołków siatki w układzie auta
+local function carVerts(ref, verts)
+  local base = ref:getParent():getWorldTransformationRaw():clone()
+  local function toCar(p) return my.worldToLocal:transformPoint(base:transformPoint(p)) end
+  local o = toCar(vec3(0, 0, 0))
+  local ex, ey, ez = toCar(vec3(1, 0, 0)) - o, toCar(vec3(0, 1, 0)) - o, toCar(vec3(0, 0, 1)) - o
+  local xs, ys, zs, raw = {}, {}, {}, verts.raw
+  for v = 0, verts:size() - 1 do
+    local p = raw[v].pos
+    local x, y, z = p.x, p.y, p.z
+    xs[v] = o.x + ex.x * x + ey.x * y + ez.x * z
+    ys[v] = o.y + ex.y * x + ey.y * y + ez.y * z
+    zs[v] = o.z + ex.z * x + ey.z * y + ez.z * z
+  end
+  return xs, ys, zs
+end
+
+local function boxOf(ref, box)
+  local verts = ref:getVertices()
+  if not verts or verts:size() == 0 then return box end
+  local xs, ys, zs = carVerts(ref, verts)
+  box = box or { x0 = 99, y0 = 99, z0 = 99, x1 = -99, y1 = -99, z1 = -99 }
+  for v = 0, verts:size() - 1 do
+    box.x0, box.x1 = math.min(box.x0, xs[v]), math.max(box.x1, xs[v])
+    box.y0, box.y1 = math.min(box.y0, ys[v]), math.max(box.y1, ys[v])
+    box.z0, box.z1 = math.min(box.z0, zs[v]), math.max(box.z1, zs[v])
+  end
+  return box
+end
+
+local modelOf, upperPath
+local glass = { list = {} } -- siatki pęknięć przedniej szyby
+
+-- Ta sama część w kilku modelach auta (LOD): obok kładziemy tylko najdokładniejszą
+local function bestModel(list)
+  local sum, best = {}, nil
+  for _, ref in ipairs(list) do
+    local f, inds = modelOf(ref) or '?', ref:getIndices()
+    sum[f] = (sum[f] or 0) + (inds and inds:size() or 0)
+    if not best or sum[f] > sum[best] then best = f end
+  end
+  local r = {}
+  for _, ref in ipairs(list) do if (modelOf(ref) or '?') == best then r[#r + 1] = ref end end
+  return r, (best and sum[best] or 0) / 3
+end
+
 local function getPart(id)
   if parts[id] then return parts[id] end
   local p = { all = {}, main = {} }
@@ -418,7 +656,8 @@ local function getPart(id)
     local wheels = root:findNodes(WHEEL_NODES[id])
     local function keep(m, i) return not staysOn(m:name(i)) end
     for n = 1, wheels:size() do collect(p.all, wheels:at(n):findMeshes('?'), keep) end
-    if wheels:size() > 0 then collect(p.main, wheels:at(1):findMeshes('?'), keep) end -- pierwszy model = najdokładniejszy
+    -- pierwszy model = najdokładniejszy; rozmyta felga jest tylko do jazdy
+    if wheels:size() > 0 then collect(p.main, wheels:at(1):findMeshes('?'), function(m, i) return keep(m, i) and not table.concat((upperPath(m:at(i))), ' '):find('BLUR', 1, true) end) end
     if #p.all == 0 then
       -- nietypowe nazwy: siatki wielkości koła, wyśrodkowane na piaście
       local w = my.wheels[id]
@@ -431,10 +670,41 @@ local function getPart(id)
       end)
       p.main = p.all
     end
-  elseif id == 'z0' or id == 'z1' then
-    local names = '{ ' .. (id == 'z0' and cfg.FRONT_PART or cfg.REAR_PART) .. ' }'
-    collect(p.all, root:findMeshes(names))
-    if #p.all == 0 then collect(p.all, root:findNodes(names):findMeshes('?')) end
+  elseif id == 'z0' or id == 'z1' or id == 'wing' then
+    local names = '{ ' .. (id == 'z0' and cfg.FRONT_PART or id == 'z1' and cfg.REAR_PART or cfg.WING_PART) .. ' }'
+    collect(p.all, root:findNodes(names):findMeshes('?'))
+    if #p.all == 0 then collect(p.all, root:findMeshes(names)) end
+    if id == 'wing' then -- tylko to, co jest z tyłu (przednie spojlery też tak się nazywają)
+      local back, keep = my.worldToLocal:transformPoint(my.wheels[2].position).z + 0.3, {}
+      for _, ref in ipairs(p.all) do
+        local b = boxOf(ref)
+        if b and (b.z0 + b.z1) / 2 < back and not L.isLamp((upperPath(ref))) then keep[#keep + 1] = ref end
+      end
+      p.all = keep
+    end
+    local tris
+    p.main, tris = bestModel(p.all)
+    if tris < 60 then p.all, p.main = {}, {} end -- sam znaczek albo śruba to nie zderzak
+  elseif id == 'glass' then
+    -- pęknięcia i szyba o takich samych wymiarach
+    local list = {}
+    for _, g in ipairs(glass.list) do list[#list + 1] = g.mesh end
+    if glass.box then
+      local b = glass.box
+      collect(list, root:findMeshes('?'), function(m, i)
+        local ref = m:at(i)
+        local centre, size = ref:boundingSphere()
+        if not centre or size > 1.6 or size < 0.2 then return false end
+        for _, g in ipairs(glass.list) do if ref:name() == g.mesh:name() then return false end end
+        local c = my.worldToLocal:transformPoint(ref:getParent():getWorldTransformationRaw():transformPoint(centre))
+        if math.abs(c.x) > 0.25 or math.abs(c.z - (b.z0 + b.z1) / 2) > 0.3 then return false end
+        local q = boxOf(ref)
+        for _, k in ipairs({ 'x0', 'x1', 'y0', 'y1', 'z0', 'z1' }) do if not q or math.abs(q[k] - b[k]) > 0.09 then return false end end
+        return true
+      end)
+    end
+    p.all = list
+    p.main = bestModel(list)
   end
   local names = {}
   for i, ref in ipairs(p.all) do names[i] = ref:name() end
@@ -443,7 +713,16 @@ local function getPart(id)
 end
 
 local function setPart(id, visible)
-  for _, ref in ipairs(getPart(id).all) do ref:setVisible(visible) end
+  local p = getPart(id)
+  -- część siatek gra sama ukrywa (rozmyte felgi, pęknięcia): po naprawie wracają do poprzedniego stanu
+  if not visible and not p.was then
+    p.was = {}
+    for n, ref in ipairs(p.all) do p.was[n] = ref:isVisible() end
+  end
+  for n, ref in ipairs(p.all) do
+    if not visible then ref:setVisible(false) elseif not p.was or p.was[n] then ref:setVisible(true) end
+  end
+  if visible then p.was = nil end
   local c = cuts[id]
   if c and c.off and visible then
     c.off = false
@@ -464,6 +743,7 @@ local function wheelLocal(i)
   return p, p.x >= 0 and 1 or -1, width
 end
 
+local partBox
 local function makeTargets(st)
   local t = {}
   local function add(p, extra) t[#t + 1] = { p = p, prog = 0, tape = extra } end
@@ -495,6 +775,17 @@ local function makeTargets(st)
       if many then for _, k in ipairs({ -0.45, -0.15, 0.15, 0.45 }) do add(vec3(x, c.y, k)) end else add(vec3(x, c.y, 0)) end
       if st.tape then add(vec3(x, c.y - 0.22, 0), true) end
     end
+  elseif st.at == 'wing' or st.at == 'glass' then
+    local b = partBox(st.at)
+    if st.id == 'wingOff' or st.id == 'wingOn' then
+      for _, k in ipairs({ -0.35, 0.35 }) do add(vec3(k * (b.x1 - b.x0), b.y0, (b.z0 + b.z1) / 2)) end
+    elseif st.id == 'sealOff' or st.id == 'sealOn' then
+      add(vec3(b.x0 * 0.9, b.y0, b.z1)); add(vec3(b.x0 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.9, b.y0, b.z1))
+    else add(vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)) end
+  elseif st.at == 'fuel' then
+    local _, left = wheelLocal(0)
+    local p = wheelLocal(2)
+    add(vec3((tostring(cfg.FUEL_SIDE):upper() == 'L' and left or -left) * (math.abs(p.x) + 0.1), p.y + 0.45, p.z + 0.05))
   else
     local c, d = my.aabbCenter, my.aabbSize
     local back = my.enginePosition == 2 or my.enginePosition == 3
@@ -522,6 +813,14 @@ local function eyeLocal(st)
     local s = st.idx == 2 and left or -left
     return vec3(s * (d.x / 2 + 1.7), c.y + 0.7, 0), vec3(s * d.x / 2, c.y, 0)
   end
+  if st.at == 'wing' or st.at == 'glass' then
+    local b = partBox(st.at)
+    local m = vec3(0, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)
+    return m + (st.at == 'wing' and vec3(0.8, 0.8, -2.1) or vec3(0.7, 0.75, 2.2)), m
+  elseif st.at == 'fuel' then
+    local p = R.targets[1].p
+    return p + vec3((p.x > 0 and 1 or -1) * 1.7, 0.45, 0.5), p
+  end
   local t = R.targets[1].p
   return t + vec3(d.x / 2 + 0.7, 0.8, 0), t
 end
@@ -537,7 +836,7 @@ end
 
 -- Zderzak wtopiony w karoserię: dzielimy trójkąty siatek na zderzak i resztę auta ---------------
 
-local function upperPath(ref)
+function upperPath(ref)
   local t = { ref:name():upper() }
   local n = ref:getParent()
   for _ = 1, 14 do
@@ -550,7 +849,7 @@ end
 
 -- Plik modelu, z którego pochodzi siatka. Tniemy wszystkie modele auta (także uproszczone), a obok kładziemy
 -- kawałek z najdokładniejszego
-local function modelOf(ref)
+function modelOf(ref)
   for _ = 1, 14 do
     if ref:size() == 0 then return nil end
     local f = ref:getAttribute('$KN5')
@@ -570,73 +869,163 @@ local function isShown(ref)
   return true
 end
 
-local function getCut(id)
-  if cuts[id] ~= nil then return cuts[id] or nil end
-  cuts[id] = false
-  if cfg.CUT_BUMPERS == 0 or (id ~= 'z0' and id ~= 'z1') then return nil end
-  local ok, err = pcall(function()
-    local k = id == 'z0' and 1 or -1
-    local w = my.wheels[id == 'z0' and 0 or 2]
-    local rad = w.tyreRadius and w.tyreRadius > 0.1 and w.tyreRadius or 0.32
-    local zCut = k * my.worldToLocal:transformPoint(w.position).z + rad + 0.03
-    local yCut = id == 'z0' and cfg.FRONT_CUT_M or cfg.REAR_CUT_M
-    local c = { meshes = {}, minY = 9 }
-    local total, files = 0, {}
-    local all = ac.findNodes('carRoot:0'):findMeshes('?')
-    local skipped, away, sample = 0, 0, nil
-    for m = 1, all:size() do
-      local ref = all:at(m)
-      local file = modelOf(ref)
-      local inside, whole = upperPath(ref)
-      if not L.isBodywork(inside) then
-        skipped = skipped + 1
-        sample = sample or table.concat(whole, ' < ')
-      else
-        local world0 = ref:getParent():getWorldTransformationRaw():clone()
-        local function toCar(p) return my.worldToLocal:transformPoint(world0:transformPoint(p)) end
-        local centre, size = ref:boundingSphere()
-        local far = centre and toCar(centre).z * k + size < zCut
-        local verts, inds = nil, nil
-        if far then away = away + 1 end
-        if not far then verts, inds = ref:getVertices(), ref:getIndices() end
-        if verts and inds and verts:size() > 0 then
-          local o = toCar(vec3(0, 0, 0))
-          local ex, ey, ez = toCar(vec3(1, 0, 0)) - o, toCar(vec3(0, 1, 0)) - o, toCar(vec3(0, 0, 1)) - o
-          local ys, zs, raw = {}, {}, verts.raw
-          for v = 0, verts:size() - 1 do
-            local p = raw[v].pos
-            ys[v] = o.y + ex.y * p.x + ey.y * p.y + ez.y * p.z
-            zs[v] = (o.z + ex.z * p.x + ey.z * p.y + ez.z * p.z) * k
-          end
-          local piece, rest, ir = {}, {}, inds.raw
-          for t = 0, inds:size() - 3, 3 do
-            local i1, i2, i3 = ir[t], ir[t + 1], ir[t + 2]
-            local y = (ys[i1] + ys[i2] + ys[i3]) / 3
-            local to = rest
-            if (zs[i1] + zs[i2] + zs[i3]) / 3 > zCut and y < yCut then
-              to = piece
-              if y < c.minY and y > -0.2 then c.minY = y end
+local model -- panele auta przeliczone raz, na czas szukania części
+
+local function scan()
+  if model then return model end
+  model = { list = {}, meshes = {}, tris = {} }
+  local lw, rw = my.worldToLocal:transformPoint(my.wheels[0].position), my.worldToLocal:transformPoint(my.wheels[2].position)
+  local all = ac.findNodes('carRoot:0'):findMeshes('?')
+  local skipped, sample = 0, nil
+  for m = 1, all:size() do
+    local ref = all:at(m)
+    local inside, whole = upperPath(ref)
+    local body, lamp = L.isBodywork(inside), L.isLamp(inside)
+    if not body and not lamp then
+      skipped = skipped + 1
+      sample = sample or table.concat(whole, ' < ')
+    else
+      local verts, inds = ref:getVertices(), ref:getIndices()
+      if verts and inds and verts:size() > 0 then
+        local mesh = { ref = ref, file = (modelOf(ref) or '?') .. (isShown(ref) and '' or ' (inactive)'), name = ref:name() }
+        mesh.xs, mesh.ys, mesh.zs = carVerts(ref, verts)
+        mesh.size = inds:size()
+        model.meshes[#model.meshes + 1] = mesh
+        model.tris[mesh.file] = (model.tris[mesh.file] or 0) + mesh.size / 3
+        for _, s in ipairs(L.islands(mesh.xs, mesh.ys, mesh.zs, verts:size(), inds.raw, mesh.size)) do
+          s.mesh, s.light = mesh, not body
+          model.list[#model.list + 1] = s
+          -- karoseria nad przednim kołem? jeśli nie, koła są odkryte (formuły)
+          if body and not model.arch and math.max(s.x1, -s.x0) > math.abs(lw.x) - 0.1 and s.y1 > lw.y + (my.wheels[0].tyreRadius or 0.3) and s.z1 > lw.z - 0.15 and s.z0 < lw.z + 0.15 then
+            for t = 1, #s.tris, 3 do
+              local a, b, c = s.tris[t], s.tris[t + 1], s.tris[t + 2]
+              local x, y, z = (mesh.xs[a] + mesh.xs[b] + mesh.xs[c]) / 3, (mesh.ys[a] + mesh.ys[b] + mesh.ys[c]) / 3, (mesh.zs[a] + mesh.zs[b] + mesh.zs[c]) / 3
+              if math.abs(math.abs(x) - math.abs(lw.x)) < 0.12 and y > lw.y + (my.wheels[0].tyreRadius or 0.3) and math.abs(z - lw.z) < 0.15 then model.arch = true; break end
             end
-            local n = #to
-            to[n + 1], to[n + 2], to[n + 3] = i1, i2, i3
-          end
-          if #piece > 0 then
-            local f = (file or '?') .. (isShown(ref) and '' or ' (inactive)')
-            files[f] = (files[f] or 0) + #piece / 3
-            if files[f] > total then total, c.file = files[f], f end
-            c.meshes[#c.meshes + 1] = { ref = ref, piece = piece, others = rest, name = ref:name(), file = f }
           end
         end
       end
     end
-    local names = {}
-    for i, m in ipairs(c.meshes) do names[i] = m.name end
-    log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes, model ' .. tostring(c.file) .. ': ' .. table.concat(names, ', '))
-    log(string.format('cut %s: %d meshes in the car, %d skipped by name, %d away, line z %.2f y %.2f, e.g. %s', id, all:size(), skipped, away, zCut, yCut, tostring(sample)))
+  end
+  model.front, model.rear = lw.z, -rw.z
+  model.wheelY = rw.y
+  model.width = my.aabbSize.x
+  log(string.format('model: %d meshes, %d skipped by name, %d panels, open wheels %s, e.g. %s', all:size(), skipped, #model.list, tostring(not model.arch), tostring(sample)))
+  return model
+end
+
+-- Części, których model auta nie ma osobno: zderzaki ('z0', 'z1') i spojler ('wing')
+local function getCut(id)
+  if cuts[id] ~= nil then return cuts[id] or nil end
+  cuts[id] = false
+  if cfg.CUT_BUMPERS == 0 or (id ~= 'z0' and id ~= 'z1' and id ~= 'wing') then return nil end
+  local ok, err = pcall(function()
+    local all = scan()
+    local picked, info = nil, nil
+    local best -- najdokładniejszy model
+    for f, n in pairs(all.tris) do if not best or n > all.tris[best] then best = f end end
+    local c = { meshes = {}, file = best, box = { x0 = 99, y0 = 99, z0 = 99, x1 = -99, y1 = -99, z1 = -99 } }
+    local total, names = 0, {}
+    -- każdy model auta (LOD) osobno, bo ma własne panele
+    for f in pairs(all.tris) do
+      local list = {}
+      for _, s in ipairs(all.list) do if s.mesh.file == f then list[#list + 1] = s end end
+      local function radius(i) local q = my.wheels[i].tyreRadius; return q and q > 0.1 and q or 0.32 end
+      local wing = #getPart('wing').all == 0 and all.arch and L.pickWing(list, { axle = all.rear, wheelY = all.wheelY, width = all.width }) or nil
+      if id == 'wing' then picked = wing or {}
+      else
+        local front = id == 'z0'
+        local own = front and cfg.FRONT_CUT_M or cfg.REAR_CUT_M
+        picked, info = L.pickEnd(list, { k = front and 1 or -1, axle = front and all.front or all.rear, rad = radius(front and 0 or 2), y = own > 0 and own or nil,
+          fallback = front and 0.5 or 0.6, open = not all.arch, width = all.width }, not front and wing or nil)
+        if not front then
+          for _, ref in ipairs(getPart('wing').all) do for s in pairs(picked) do if s.mesh.name == ref:name() then picked[s] = nil end end end
+        end
+      end
+      local k = id == 'z0' and 1 or -1
+      local by = {}
+      for s, how in pairs(picked) do
+        local m, piece = s.mesh, {}
+        if how == 'all' then piece = s.tris
+        else
+          for t = 1, #s.tris, 3 do
+            local a, b, d = s.tris[t], s.tris[t + 1], s.tris[t + 2]
+            if (m.zs[a] + m.zs[b] + m.zs[d]) / 3 * k > info.z and (m.ys[a] + m.ys[b] + m.ys[d]) / 3 < info.y then
+              local n = #piece
+              piece[n + 1], piece[n + 2], piece[n + 3] = a, b, d
+            end
+          end
+        end
+        if #piece > 0 then by[m] = by[m] or {}; table.insert(by[m], { piece = piece, how = how }) end
+      end
+      -- Co widać, patrząc na auto z przodu (z tyłu)? Gdy prawie wszystko to osobne panele, karoserii nie tniemy.
+      local cells, seen, body = {}, 0, 0
+      for m, list2 in pairs(by) do
+        for _, q in ipairs(list2) do
+          for _, v in ipairs(q.piece) do
+            local cell = math.floor(m.xs[v] * 20) * 1000 + math.floor(m.ys[v] * 20)
+            local z = m.zs[v] * k + (q.how == 'all' and 0.005 or 0)
+            local c0 = cells[cell]
+            if not c0 or z > c0.z then cells[cell] = { z = z, cut = q.how ~= 'all' } end
+          end
+        end
+      end
+      for _, x in pairs(cells) do seen = seen + 1; if x.cut then body = body + 1 end end
+      local onlyWhole = info and body < seen * (all.arch and 0.1 or 0.25)
+      for m, list2 in pairs(by) do
+        local inPiece, piece, others = {}, {}, {}
+        for _, q in ipairs(list2) do
+          if q.how == 'all' or not onlyWhole then
+            for t = 1, #q.piece, 3 do
+              local a, b, d = q.piece[t], q.piece[t + 1], q.piece[t + 2]
+              local n = #piece
+              piece[n + 1], piece[n + 2], piece[n + 3] = a, b, d
+              inPiece[a * 4294967296 + b * 65536 + d] = true
+            end
+          end
+        end
+        if #piece > 0 then
+          for _, s in ipairs(all.list) do
+            if s.mesh == m then
+              for t = 1, #s.tris, 3 do
+                local a, b, d = s.tris[t], s.tris[t + 1], s.tris[t + 2]
+                if not inPiece[a * 4294967296 + b * 65536 + d] then
+                  local n = #others
+                  others[n + 1], others[n + 2], others[n + 3] = a, b, d
+                end
+              end
+            end
+          end
+          c.meshes[#c.meshes + 1] = { ref = m.ref, piece = piece, others = others, name = m.name, file = f }
+          if f == best then
+            total = total + #piece / 3
+            names[#names + 1] = m.name
+            for _, v in ipairs(piece) do
+              local x, y, z, q = m.xs[v], m.ys[v], m.zs[v], c.box
+              if x < q.x0 then q.x0 = x end; if x > q.x1 then q.x1 = x end
+              if y < q.y0 then q.y0 = y end; if y > q.y1 then q.y1 = y end
+              if z < q.z0 then q.z0 = z end; if z > q.z1 then q.z1 = z end
+            end
+          end
+        end
+      end
+      if f == best and info then log(string.format('cut %s: line z %.2f y %.2f, body share %.2f%s', id, info.z, info.y, body / math.max(1, seen), onlyWhole and ' (skipped)' or '')) end
+    end
+    log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes, model ' .. tostring(best) .. ': ' .. table.concat(names, ', '))
     if total >= 60 then cuts[id] = c end
   end)
   if not ok then log('cut failed: ' .. tostring(err)) end
   return cuts[id] or nil
+end
+
+local function hasPart(id) return #getPart(id).all > 0 or getCut(id) ~= nil end
+
+-- Wymiary części w układzie auta: gdzie są śruby i jak położyć ją na ziemi
+function partBox(id)
+  if cuts[id] then return cuts[id].box end
+  local p = getPart(id)
+  if not p.box then for _, ref in ipairs(p.main) do p.box = boxOf(ref, p.box) end end
+  return p.box
 end
 
 local function indexBuffer(list)
@@ -705,18 +1094,20 @@ local function putWheelOn(i)
   if w and #w.nodes > 0 then w.dir = -1 else dropLoose(i); dropLoose('armNew'); setPart(i, true) end
 end
 
-local function takeBumperOff(z)
-  local id = 'z' .. z
+-- id: 'z0' przód, 'z1' tył, 'wing' spojler, 'glass' przednia szyba
+local function takePartOff(id)
   dropLoose(id)
   local cut = #getPart(id).all == 0 and getCut(id) or nil
   local ok, err = pcall(function()
-    local k = z == 0 and 1 or -1
-    local c, d = my.aabbCenter, my.aabbSize
-    local hub = my.bodyTransform:transformPoint(vec3(0, 0.35, c.z + k * d.z / 2))
-    local low = cut and cut.minY or 0.12
-    local rest = hub + carDir(0, 0, k) * 0.35 - carDir(1, 0, 0) * (d.x / 2 + 1.15)
-    rest.y = hub.y - (my.bodyTransform:transformPoint(vec3(0, low, c.z + k * d.z / 2)).y - groundY()) + 0.01
-    local w = { nodes = {}, hub = hub, out = carDir(0, 0, k), pull = 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
+    local k = id == 'z0' and 1 or -1
+    local d, b = my.aabbSize, partBox(id)
+    local bumper = id == 'z0' or id == 'z1'
+    local hub = my.bodyTransform:transformPoint(vec3(0, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2))
+    local out = bumper and carDir(0, 0, k) or carDir(0, 1, id == 'wing' and -0.4 or 0.4)
+    -- zderzaki lądują po jednej stronie auta, spojler i szyba po drugiej
+    local rest = hub + carDir(0, 0, k) * (bumper and 0.35 or 0) + carDir(1, 0, 0) * ((bumper and -1 or 1) * (d.x / 2 + (b.x1 - b.x0) / 2 + 0.25))
+    rest.y = hub.y - (my.bodyTransform:transformPoint(vec3(0, b.y0, (b.z0 + b.z1) / 2)).y - groundY()) + 0.01
+    local w = { nodes = {}, hub = hub, out = out, pull = 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
     w.onBack = function() dropLoose(id); setPart(id, true) end
     loose[id] = w
     if cut then
@@ -727,9 +1118,9 @@ local function takeBumperOff(z)
           local parent = m.ref:getParent()
           -- reszta karoserii bez zderzaka jako osobna kopia w miejscu auta
           if m.file == cut.file and #m.others > 0 then
-            local node = ac.findNodes('dynamicRoot:yes'):createNode('frpr_body_' .. k .. '_' .. n, false)
+            local node = ac.findNodes('dynamicRoot:yes'):createNode('frpr_body_' .. id .. '_' .. n, false)
             node:getTransformationRaw():set(parent:getWorldTransformationRaw())
-            local body = node:createMesh('frpr_rest_' .. k .. '_' .. n, m.ref:materialName(), m.ref:getVertices(), indexBuffer(m.others), false, false)
+            local body = node:createMesh('frpr_rest_' .. id .. '_' .. n, m.ref:materialName(), m.ref:getVertices(), indexBuffer(m.others), false, false)
             if not body then node:dispose(); error('no mesh') end
             body:assignMaterialFrom(m.ref)
             m.body = node
@@ -752,22 +1143,22 @@ local function takeBumperOff(z)
         if not fine then log('bumper mesh ' .. m.name .. ' failed: ' .. tostring(why)) end
       end
     else
-      for _, ref in ipairs(getPart(id).all) do
+      for _, ref in ipairs(getPart(id).main) do
         local verts, inds = ref:getVertices(), ref:getIndices()
-        if verts and inds then addMesh(w, id, ref:getParent():getWorldTransformationRaw():clone(), ref, verts, inds) end
+        if verts and inds and (id ~= 'glass' or ref:isVisible()) then addMesh(w, id, ref:getParent():getWorldTransformationRaw():clone(), ref, verts, inds) end
       end
     end
     moveLoose(w)
   end)
-  if not ok then log('bumper copy failed: ' .. tostring(err)); dropLoose(id); setPart(id, true); say('Bumper: ' .. tostring(err), 8, RED); return end
+  if not ok then log('bumper copy failed: ' .. tostring(err)); dropLoose(id); setPart(id, true); say(id .. ': ' .. tostring(err), 8, RED); return end
   setPart(id, false)
-  log('bumper off: ' .. #loose[id].nodes .. ' pieces')
+  log('' .. id .. ' off: ' .. #loose[id].nodes .. ' pieces')
   if cfg.TEST_MODE ~= 0 then say('Test: ' .. #loose[id].nodes .. ' + ' .. (cut and #cut.meshes or 0), 6, GREY) end
 end
 
-local function putBumperOn(z)
-  local w = loose['z' .. z]
-  if w then w.dir = -1 else setPart('z' .. z, true) end
+local function putPartOn(id)
+  local w = loose[id]
+  if w then w.dir = -1 else setPart(id, true) end
 end
 
 -- Większość modeli nie ma osobnego wahacza, więc skrypt tworzy własny: krzywy i nowy ------------
@@ -847,6 +1238,25 @@ local function makeJack(i)
   if not ok then log('jack model failed: ' .. tostring(err)) end
 end
 
+-- Kanister przy wlewie paliwa
+local function makeCan()
+  dropLoose('can')
+  local ok, err = pcall(function()
+    local p = R.targets[1].p
+    local s = p.x > 0 and 1 or -1
+    local w = { nodes = {}, t = 1, dir = 0 }
+    loose.can = w
+    local material = getPart(2).main[1]
+    local v, n = L.boxes({ { p + vec3(s * 0.32, 0.12, 0), vec3(0.09, 0.19, 0.15) }, { p + vec3(s * 0.32, 0.36, 0), vec3(0.015, 0.015, 0.09) },
+      { p + vec3(s * 0.32, 0.33, 0.08), vec3(0.012, 0.03, 0.012) }, { p + vec3(s * 0.32, 0.33, -0.08), vec3(0.012, 0.03, 0.012) } })
+    addShape(w, 'can', material, v, n, rgbm(0.6, 0.04, 0.02, 1))
+    v, n = L.tubes({ { p + vec3(s * 0.23, 0.24, 0), p + vec3(s * 0.1, 0.16, 0), p + vec3(-s * 0.02, 0, 0) } }, 0.018)
+    addShape(w, 'can', material, v, n, rgbm(0.04, 0.04, 0.04, 1))
+    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(q.base) end
+  end)
+  if not ok then log('can failed: ' .. tostring(err)); dropLoose('can') end
+end
+
 local function jackRise() return J and world(J.point).y - J.y0 or 0 end
 
 local function updateJack(dt)
@@ -899,6 +1309,62 @@ local function updateLoose(dt)
   end
 end
 
+-- Przednia szyba ---------------------------------------------------------------------------------
+-- Modele mają pęknięcia jako osobne siatki DAMAGE_GLASS_..., które gra pokazuje po kraksie.
+
+local function cracked()
+  for _, g in ipairs(glass.list) do if g.mesh:isVisible() and isShown(g.mesh) then return true end end
+  return false
+end
+
+local function findGlass()
+  glass = { list = {}, ready = true }
+  local ok, err = pcall(function()
+    local nodes = ac.findNodes('carRoot:0'):findNodes('?DAMAGE_GLASS?')
+    local hub = my.worldToLocal:transformPoint(my.wheels[0].position)
+    for n = 1, nodes:size() do
+      local node = nodes:at(n)
+      local meshes = node:findMeshes('?')
+      for m = 1, meshes:size() do
+        local mesh = meshes:at(m)
+        local b = boxOf(mesh)
+        -- przednia szyba: na środku, nad kołami, za przednią osią
+        if b and math.abs(b.x0 + b.x1) < 0.3 and b.x1 - b.x0 > 0.25 and (b.y0 + b.y1) / 2 > hub.y + 0.2 and (b.z0 + b.z1) / 2 < hub.z - 0.1 and (b.z0 + b.z1) / 2 > -0.3 then
+          glass.list[#glass.list + 1] = { node = node, mesh = mesh, nodeOn = node:isActive(), meshOn = mesh:isVisible() }
+          glass.box = glass.box or b
+        end
+      end
+    end
+  end)
+  glass.reliable = ok and not cracked()
+  log('windscreen: ' .. #glass.list .. ' crack meshes, state readable ' .. tostring(glass.reliable) .. (ok and '' or ', ' .. tostring(err)))
+end
+
+local function showCrack(on)
+  for _, g in ipairs(glass.list) do
+    if on then g.node:setVisible(true); g.mesh:setVisible(true)
+    elseif glass.reliable then g.node:setVisible(g.nodeOn); g.mesh:setVisible(g.meshOn)
+    else g.mesh:setVisible(false) end
+  end
+end
+
+local function trackGlass()
+  if not glass.ready then
+    if now > 1 and my.damage[0] < 1 and my.damage[1] < 1 then findGlass() end
+    return
+  end
+  if #glass.list == 0 or hidden.glass then return end
+  if glass.fixed then
+    if D.body[0] > glass.fixed + 5 then glass.fixed = nil else showCrack(false); return end
+  end
+  if not D.glass then
+    if glass.reliable and cracked() or not glass.reliable and D.body[0] >= cfg.GLASS_MIN then
+      D.glass = true
+      log('windscreen cracked, front damage ' .. math.floor(D.body[0]))
+    end
+  else showCrack(true) end -- naprawa przodu nie naprawia szyby
+end
+
 -------------------------------------------------------------------------------
 -- 5. Kamera
 -------------------------------------------------------------------------------
@@ -947,29 +1413,52 @@ end
 -- 6. Zapis naprawy do gry
 -------------------------------------------------------------------------------
 
-local function writeBody() physics.setCarBodyDamage(0, vec4(D.body[0], D.body[1], D.body[2], D.body[3])) end
+local function writeBody() physics.setCarBodyDamage(0, vec4(D.body[0], D.body[1] + D.wingKeeps, D.body[2], D.body[3])) end
 
+local function mountTyre(i, compound)
+  if physics.setTyresCompound then physics.setTyresCompound(0, i, compound) end
+  physics.setTyresVirtualKM(0, i, 0)
+end
+
+-- fix = { body, engine, susp = { [koło] }, tyre = { [koło] = mieszanka } }
 local function applyRepairs(fix)
-  if not (fix.body or fix.full or fix.engine) then return end
+  if not (fix.body or fix.engine or next(fix.susp) or next(fix.tyre)) then return end
   graceUntil = now + 3
-  if fix.full then
-    -- Gra nie ma osobnej naprawy zawieszenia: przywracamy całe auto, a potem oddajemy paliwo,
-    -- zużycie opon i uszkodzenia, których kierowca nie naprawił.
+  if fix.engine then physics.setCarEngineLife(0, D.engine) end
+  if fix.body then writeBody() end
+  local flat = blownNow()
+  for i, compound in pairs(fix.tyre) do mountTyre(i, compound) end
+  local direct = physics.setSuspensionDamage ~= nil
+  if direct then for i in pairs(fix.susp) do physics.setSuspensionDamage(0, i, 0) end end
+
+  -- Gdy gra nie przyjęła naprawy zawieszenia albo opony, przywracamy całe auto, a potem oddajemy
+  -- paliwo, zużycie opon i uszkodzenia, których kierowca nie naprawił.
+  local function reset()
     local fuel, km = my.fuel, {}
     for i = 0, 3 do km[i] = my.wheels[i].tyreVirtualKM end
+    log('repair: full reset needed')
+    graceUntil = now + 3
     physics.resetCarState(0, 0.5)
     local function restore()
       physics.setCarFuel(0, fuel)
-      for i = 0, 3 do physics.setTyresVirtualKM(0, i, fix.newTyre[i] and 0 or km[i]) end
+      for i = 0, 3 do
+        if fix.tyre[i] then mountTyre(i, fix.tyre[i]) else physics.setTyresVirtualKM(0, i, km[i]) end
+      end
       physics.setCarEngineLife(0, D.engine)
       writeBody()
     end
     setTimeout(restore, 0.2)
-    setTimeout(restore, 1)
-  else
-    if fix.engine then physics.setCarEngineLife(0, D.engine) end
-    if fix.body then writeBody() end
+    setTimeout(function()
+      restore()
+      for i = 0, 3 do if flat[i] and not fix.tyre[i] then physics.blowTyres(0, i) end end
+    end, 1)
   end
+  if next(fix.susp) and not direct then reset(); return end
+  setTimeout(function()
+    for i in pairs(fix.susp) do if my.suspensionDamage[i] >= cfg.SUSP_MIN then reset(); return end end
+    for i in pairs(fix.tyre) do if my.wheels[i].isBlown then reset(); return end end
+    log('repair: done without a reset')
+  end, 0.7)
 end
 
 -------------------------------------------------------------------------------
@@ -989,6 +1478,7 @@ local function enterStep(i)
   if R.step.id == 'jackIn' then makeJack(R.step.idx) end
   R.targets = makeTargets(R.step)
   R.sel, R.needRelease, R.started = 1, true, false
+  if R.step.id == 'fuel' then makeCan(); R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
   if R.step.id == 'armOff' then makeArms(R.step.idx) end
 end
 
@@ -1020,10 +1510,11 @@ local function stopRepair(apply)
   end
 end
 
-local function startRepair()
-  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 or getCut('z' .. z) ~= nil end, risk, strip)
+local function startRepair(plan)
+  local steps = L.buildSteps(D, cfg, plan, hasPart, strip, my.compoundIndex)
+  model = nil -- panele przeliczone, pamięć do zwolnienia
   if #steps == 0 then return end
-  R = { steps = steps, t0 = now, fix = { newTyre = {} }, quit = 0 }
+  R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0 }
   note = nil
   R.ground = groundY()
   enterStep(1)
@@ -1036,21 +1527,35 @@ local function finishStep()
     log(string.format('jack: car raised by %.3f m, best %.3f m', jackRise(), J.top or 0))
   elseif st.id == 'jackDown' then J.goal, J.h, J.away = 0, 0, true
   elseif st.id == 'wheelOff' then takeWheelOff(st.idx)
-  elseif st.id == 'wheelOn' then D.lost[st.idx] = false; putWheelOn(st.idx); R.fix.newTyre[st.idx], R.fix.full = true, true
+  elseif st.id == 'armOn' then D.susp[st.idx], R.fix.susp[st.idx] = 0, true
+  elseif st.id == 'wheelOn' then
+    if st.tyre then
+      if D.lost[st.idx] then D.lost[st.idx] = false end
+      R.fix.tyre[st.idx] = st.tyre
+    end
+    putWheelOn(st.idx)
   elseif st.id == 'nutsOn' then
     local bad, torn = 0, 0
     for _, t in ipairs(R.targets) do
       if t.bad then bad = bad + 1 end
       if t.bad == 'strip' then torn = torn + 1 end
     end
-    risk[st.idx], strip[st.idx], D.susp[st.idx] = bad, torn, 0
+    risk[st.idx], strip[st.idx] = bad, torn
     risk.told = nil
     physics.setGripDecrease(0, st.idx, 0)
   elseif st.id == 'armOut' then if loose.armOld then loose.armOld.dir = 1 end
   elseif st.id == 'armIn' then if loose.armNew then loose.armNew.dir = -1 end
-  elseif st.id == 'partOff' then takeBumperOff(st.idx)
-  elseif st.id == 'partOn' then putBumperOn(st.idx)
-  elseif st.id == 'boltsOn' then D.body[st.idx], R.fix.body = 0, true
+  elseif st.id == 'partOff' then takePartOff('z' .. st.idx)
+  elseif st.id == 'partOn' then putPartOn('z' .. st.idx)
+  elseif st.id == 'boltsOn' then
+    if st.idx == 1 and D.wing then D.wingKeeps = math.max(D.wingKeeps, D.body[1] * 0.3) end -- krzywy spojler dalej przeszkadza
+    D.body[st.idx], R.fix.body = 0, true
+  elseif st.id == 'wingOut' then takePartOff('wing')
+  elseif st.id == 'wingIn' then putPartOn('wing')
+  elseif st.id == 'wingOn' then D.wing, D.wingKeeps, R.fix.body = false, 0, true
+  elseif st.id == 'glassOut' then takePartOff('glass')
+  elseif st.id == 'glassIn' then putPartOn('glass'); D.glass, glass.fixed = false, D.body[0]
+  elseif st.id == 'capOn' then dropLoose('can')
   elseif st.id == 'engine' then D.engine, R.fix.engine = 1000, true end
   if R.i >= #R.steps then stopRepair(true) else enterStep(R.i + 1) end
 end
@@ -1175,6 +1680,19 @@ local function updateRepair(dt)
       if R.step.id == 'jackDown' then J.goal = (0.05 + cfg.JACK_LIFT_M) * math.max(0, 1 - t.prog) end
       if t.prog >= 1 then R.started = false; completeTarget(t) end
     end
+  elseif kind == 'fuel' then
+    R.started = act
+    if act then
+      R.added = math.min(R.step.litres, R.added + cfg.FUEL_LPS * dt)
+      t.prog = R.added / R.step.litres
+    end
+    -- zapis co pół litra, żeby nie zasypywać gry
+    if R.added - R.fuelSent > 0.5 or not act and R.added > R.fuelSent or t.prog >= 1 then
+      R.fuelSent = R.added
+      lastFuel = R.fuelFrom + R.added
+      physics.setCarFuel(0, lastFuel)
+    end
+    if t.prog >= 1 then R.started = false; completeTarget(t) end
   else
     if act then
       R.started = true
@@ -1194,14 +1712,157 @@ local function updateRepair(dt)
   end
 end
 
+-- Lista prac: kierowca sam decyduje, co robi, a co zostawia ---------------------------------------
+
+local function tyreList()
+  local r = {}
+  if ac.getTyresName then
+    for i = 0, 15 do
+      local short = ac.getTyresName(0, i)
+      if not short or short == '' or r[#r] and r[#r].short == short then break end
+      if not ac.areTyresLegal or ac.areTyresLegal(short) then
+        r[#r + 1] = { idx = i, short = short, name = ac.getTyresLongName and ac.getTyresLongName(0, i, true) or short }
+      end
+    end
+  end
+  if #r == 0 then r[1] = { idx = my.compoundIndex or 0, name = '' } end
+  return r
+end
+
+local function tyreName(idx)
+  for _, t in ipairs(tyreList()) do if t.idx == idx then return t.name end end
+  return ''
+end
+
+local function openMenu()
+  local plan = L.defaultPlan(D, cfg, blownNow(), risk, my.compoundIndex)
+  local rows, tyres, flat = {}, tyreList(), blownNow()
+  -- values: { wartość w planie, tekst }; get/set łączą wiersz z planem
+  local function row(label, values, get, set)
+    local r = { label = label, values = values, get = get, set = set }
+    rows[#rows + 1] = r
+    return r
+  end
+  local function yesNo(label, get, set) row(label, { { true, T('fixIt') }, { false, T('leave') } }, get, set) end
+  rows[1] = { label = T('start'), start = true }
+  for z = 0, 3 do
+    if plan.zone[z] then yesNo(T('mZone', T('z' .. z)), function() return plan.zone[z] or false end, function(v) plan.zone[z] = v end) end
+  end
+  if D.wing then yesNo(T('mWing'), function() return plan.wing end, function(v) plan.wing = v end) end
+  if D.glass then yesNo(T('mGlass'), function() return plan.glass end, function(v) plan.glass = v end) end
+  if plan.engine then yesNo(T('mEngine'), function() return plan.engine end, function(v) plan.engine = v end) end
+  for i = 0, 3 do
+    if plan.arm[i] then yesNo(T('mArm', T('w' .. i)), function() return plan.arm[i] end, function(v) plan.arm[i] = v end) end
+  end
+  local function wheelValues(i)
+    local v = { { false, T(i and D.lost[i] and 'noWheel' or 'oldT') } }
+    if i and risk[i] > 0 and not D.lost[i] then v[#v + 1] = { 'tight', T('tight') } end
+    for _, t in ipairs(tyres) do v[#v + 1] = { t.idx, T('newT', t.name) } end
+    return v
+  end
+  local function wheelRow(i)
+    row(T('mWheel', T('w' .. i)), wheelValues(i), function() return plan.wheel[i] or false end, function(v) plan.wheel[i] = v or nil end)
+  end
+  for i = 0, 3 do if plan.arm[i] or plan.wheel[i] or flat[i] then wheelRow(i) end end
+  row(T('allWheels'), wheelValues(nil), function()
+    for i = 1, 3 do if (plan.wheel[i] or false) ~= (plan.wheel[0] or false) then return nil end end
+    return plan.wheel[0] or false
+  end, function(v) for i = 0, 3 do plan.wheel[i] = v or nil end end)
+  for i = 0, 3 do if not (plan.arm[i] or plan.wheel[i] or flat[i]) then wheelRow(i) end end
+  local room = math.max(0, math.floor((my.maxFuel or 0) - my.fuel))
+  if room > 0 then rows[#rows + 1] = { label = T('mFuel', math.floor(my.fuel)), fuel = room } end
+  M = { rows = rows, plan = plan, sel = 1, top = 1, release = true }
+end
+
+local function rowText(r)
+  if r.start then
+    local p, n = M.plan, 0
+    for i = 0, 3 do n = n + (p.arm[i] and 1 or 0) + (p.wheel[i] and 1 or 0) + (p.zone[i] and 1 or 0) end
+    n = n + (p.wing and 1 or 0) + (p.glass and 1 or 0) + (p.engine and 1 or 0) + (p.fuel > 0 and 1 or 0)
+    return n > 0 and T('jobs', n) or T('nothing'), n > 0
+  elseif r.fuel then
+    if M.plan.fuel == 0 then return T('leave'), false end
+    return '+' .. M.plan.fuel .. ' L' .. (M.plan.fuel == r.fuel and ' (' .. T('full') .. ')' or ''), true
+  end
+  local now0 = r.get()
+  for _, v in ipairs(r.values) do if v[1] == now0 then return v[2], now0 ~= false end end
+  return '...', true
+end
+
+local function changeRow(r, d, byButton)
+  if r.fuel then
+    local p = M.plan
+    if byButton then p.fuel = p.fuel >= r.fuel and 0 or math.min(r.fuel, p.fuel + 5)
+    else p.fuel = math.max(0, math.min(r.fuel, p.fuel + d)) end
+  elseif r.values then
+    local at = 0
+    for i, v in ipairs(r.values) do if v[1] == r.get() then at = i end end
+    if at == 0 then at = d > 0 and 0 or 1 end
+    r.set(r.values[(at - 1 + d) % #r.values + 1][1])
+  end
+end
+
+local MENU_ROWS, ROW_H, ROW_Y = 6, 38, 58
+
+local function menuRowAt(x, y) -- punkt w układzie panelu
+  if x < 0 or x > 760 or y < ROW_Y then return nil end
+  local i = M.top + math.floor((y - ROW_Y) / ROW_H)
+  return i < M.top + MENU_ROWS and M.rows[i] and i or nil
+end
+
+local function updateMenu(dt)
+  physics.lockUserControlsFor(0.5)
+  physics.forceUserBrakesFor(0.5, 1)
+  I.hover = nil
+  if not sim.isVRConnected and M.box and not I.ui.wantCaptureMouse and I.ui.mousePos then
+    local i = menuRowAt((I.ui.mousePos.x - M.box.x) / M.box.k, (I.ui.mousePos.y - M.box.y) / M.box.k)
+    local m = I.ui.mouseDelta
+    if i then
+      I.hover = i
+      if math.abs(m.x) + math.abs(m.y) > 0 or I.ui.isMouseLeftKeyDown then M.sel, dev = i, 'mouse' end
+    end
+  elseif sim.isVRConnected and M.eyeY and now > (M.manualTill or 0) then
+    local i = menuRowAt(380, M.eyeY)
+    if i then M.sel = i end
+  end
+  local d = (I.down and 1 or 0) - (I.up and 1 or 0)
+  local change = (I.next and 1 or 0) - (I.prev and 1 or 0)
+  if dev == 'wheel' then d, change = d + change, 0 end -- kierownica ma tylko dwa przyciski wyboru
+  if d ~= 0 then
+    M.sel = (M.sel - 1 + d) % #M.rows + 1
+    M.manualTill = now + 3
+  end
+  if M.sel < M.top then M.top = M.sel elseif M.sel >= M.top + MENU_ROWS then M.top = M.sel - MENU_ROWS + 1 end
+  if change ~= 0 then changeRow(M.rows[M.sel], change) end
+  if M.release then
+    if not I.act then M.release = false end
+  elseif I.press then
+    local r = M.rows[M.sel]
+    if r.start then
+      local plan = M.plan
+      M = nil
+      startRepair(plan)
+      if not R then dismissed = true end
+      return
+    end
+    changeRow(r, 1, true)
+  end
+  if I.quit then M, dismissed = nil, true end
+end
+
 -------------------------------------------------------------------------------
 -- 8. Śledzenie uszkodzeń i skutki na torze
 -------------------------------------------------------------------------------
 
 local function damageList(withLoose)
   local n, t = L.needs(D, cfg, nil), {}
-  for _, i in ipairs(n.wheels) do t[#t + 1] = T('w' .. i) end
+  for i = 0, 3 do
+    if D.lost[i] then t[#t + 1] = T('wheel') .. ' (' .. T('w' .. i) .. ')' end
+    if D.susp[i] >= cfg.SUSP_MIN then t[#t + 1] = T('arm') .. ' (' .. T('w' .. i) .. ')' end
+  end
   for _, z in ipairs(n.zones) do t[#t + 1] = T('z' .. z) end
+  if D.wing then t[#t + 1] = T('wing') end
+  if D.glass then t[#t + 1] = T('glass') end
   if n.engine then t[#t + 1] = T('zengine') end
   for i = 0, 3 do if withLoose and risk[i] > 0 then t[#t + 1] = T('looseWheel') .. ' (' .. T('w' .. i) .. ')' end end
   return table.concat(t, ', '), #t
@@ -1209,12 +1870,16 @@ end
 
 local knownCount, crashAt = 0, nil
 local function trackDamage()
-  if now < graceUntil then return end
+  if now < graceUntil or R then return end -- w trakcie naprawy gra ma jeszcze stare uszkodzenia
   local reapply = false
   for i = 0, 3 do
     local b, s = my.damage[i], my.suspensionDamage[i]
+    if i == 1 then b = b - D.wingKeeps end
     if b > D.body[i] then D.body[i] = b elseif b < D.body[i] - 1 then reapply = true end
     if s > D.susp[i] then D.susp[i] = s end
+  end
+  if D.body[1] >= cfg.WING_MIN and not D.wing and not D.noWing and not (my.speedKmh > 5) then
+    if hasPart('wing') then D.wing = true else D.noWing = true end -- szukanie części tylko na postoju
   end
   if my.engineLifeLeft < D.engine then D.engine = my.engineLifeLeft end
   if reapply then
@@ -1222,6 +1887,7 @@ local function trackDamage()
       if now - lastReapply > 1 then lastReapply = now; writeBody() end
     else
       for i = 0, 3 do D.body[i] = my.damage[i]; D.susp[i] = my.suspensionDamage[i] end
+      D.wingKeeps = 0
       D.engine = my.engineLifeLeft
     end
   end
@@ -1269,6 +1935,8 @@ local function clearAll()
     risk[i], strip[i] = 0, 0
   end
   risk.told, riskM = nil, 0
+  if D.glass then showCrack(false) end
+  M, glass.fixed = nil, nil
   D = L.newDamage()
   knownCount, crashAt, dismissed = 0, nil, false
   graceUntil = now + 2
@@ -1278,7 +1946,7 @@ end
 -- 9. Panel z podpowiedzią (ekran i VR rysują to samo)
 -------------------------------------------------------------------------------
 
-local PW, PH = 760, 200
+local PW, PH, MH = 760, 200, 340 -- szerokość, wysokość panelu i wysokość listy prac
 
 local function put(text, size, x, y, color, k, o)
   ui.dwriteDrawText(text, size * k, vec2(o.x + x * k, o.y + y * k), color)
@@ -1314,20 +1982,53 @@ local function currentPrompt()
   local kind = t.tape and 'hold' or R.step.kind
   if R.needRelease and I.act and kind ~= 'pump' then return T('letGo'), WHITE end
   if kind == 'pump' and t.count == cfg.JACK_PUMPS then return T('jackUp') .. '...', GREEN end
+  if kind == 'fuel' then return T('fuelHold'), WHITE end
   if kind == 'torque' and R.started and t.nm and t.nm >= L.NM_OK then
     return T('release'), t.nm <= L.NM_OVER and GREEN or RED
   end
   return T(kind), WHITE
 end
 
+local function drawMenu(o, k)
+  ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + MH * k), rgbm(0.06, 0.07, 0.08, 0.92), 8 * k)
+  put(T('menu'), 24, 24, 14, WHITE, k, o)
+  local count = M.sel .. '/' .. #M.rows
+  put(count, 20, PW - 24 - ui.measureDWriteText(count, 20 * k).x / k, 17, GREY, k, o)
+  for n = 0, MENU_ROWS - 1 do
+    local i = M.top + n
+    local r = M.rows[i]
+    if r then
+      local y, sel = ROW_Y + n * ROW_H, i == M.sel
+      if sel then bar(16, y, PW - 32, ROW_H - 4, rgbm(1, 0.82, 0.12, 0.22), k, o) end
+      put(r.label, 22, 28, y + 2, sel and YELLOW or r.start and WHITE or rgbm(0.88, 0.9, 0.92, 1), k, o)
+      local text, on = rowText(r)
+      if sel and not r.start then text = '<  ' .. text .. '  >' end
+      local size = 22
+      local w = ui.measureDWriteText(text, size * k).x / k
+      if w > 420 then size = size * 420 / w; w = 420 end
+      put(text, size, PW - 28 - w, y + 2, on and GREEN or GREY, k, o)
+    end
+  end
+  if #M.rows > MENU_ROWS then -- pasek przewijania
+    local h = MENU_ROWS * ROW_H - 4
+    bar(PW - 10, ROW_Y, 4, h, rgbm(1, 1, 1, 0.15), k, o)
+    bar(PW - 10, ROW_Y + h * (M.top - 1) / #M.rows, 4, h * MENU_ROWS / #M.rows, GREY, k, o)
+  end
+  local hint = dev == 'vr' and 'menuVR' or dev == 'mouse' and 'menuMouse' or dev == 'wheel' and 'menuWheel' or 'menuKeys'
+  local text = T(hint)
+  local x = putKey(text, keyName('act'), fit(text, keyName('act'), 17, k), 24, MH - 40, GREY, k, o)
+  if dev == 'wheel' then putKey(T('move'):gsub(':.*', ''), keyName('move'), 17, x + 24, MH - 40, GREY, k, o) end
+end
+
 local function drawPanel(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
   if not R then
-    local head = T('prompt') .. ': ' .. (damageList(true))
+    local list, n = damageList(true)
+    local head = n > 0 and T('prompt') .. ': ' .. list or T('service')
     put(head, fit(head, '', 22, k), 24, 22, GREY, k, o)
     if crewBusy() then put(T('pitBusy'), 34, 24, 66, WHITE, k, o)
     else
-      putKey(T('promptAct'), keyName('act'), fit(T('promptAct'), keyName('act'), 34, k), 24, 66, WHITE, k, o)
+      putKey(T('serviceAct'), keyName('act'), fit(T('serviceAct'), keyName('act'), 34, k), 24, 66, WHITE, k, o)
       bar(24, 150, PW - 48, 12, rgbm(1, 1, 1, 0.15), k, o)
       bar(24, 150, (PW - 48) * math.min(1, startHold / 0.6), 12, GREEN, k, o)
     end
@@ -1336,9 +2037,10 @@ local function drawPanel(o, k)
   local st, t = R.step, R.targets[R.sel]
   local done, total = 0, 0
   for _, x in ipairs(R.targets) do if not x.tape then total = total + 1; if x.done then done = done + 1 end end end
-  local where = st.at == 'engine' and '' or ' · ' .. T((st.at == 'wheel' and 'w' or 'z') .. st.idx)
-  local head = (t.tape and T('tape') or T(st.id)) .. where .. (total > 1 and string.format('  %d/%d', done, total) or '')
-  put(head, 24, 24, 16, WHITE, k, o)
+  local where = st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T((st.at == 'wheel' and 'w' or 'z') .. st.idx)
+  local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or T(st.id)) .. where .. (total > 1 and string.format('  %d/%d', done, total) or '')
+  if st.id == 'fuel' then head = head .. string.format('  %.1f / %d L', R.added, st.litres) end
+  put(head, math.min(24, 24 * 560 / ui.measureDWriteText(head, 24 * k).x * k), 24, 16, WHITE, k, o)
   local clock = L.fmtTime(now - R.t0) .. '   ' .. R.i .. '/' .. #R.steps
   put(clock, 20, PW - 24 - ui.measureDWriteText(clock, 20 * k).x / k, 19, GREY, k, o)
 
@@ -1362,9 +2064,11 @@ local function drawPanel(o, k)
   if dev ~= 'vr' then putKey(T('quit'), keyName('quit'), 18, x + 24, 166, GREY, k, o) end
 end
 
+local function canOpen() return not R and not M and my.isInPit and my.speedKmh < 2 and not sim.isReplayActive end
+
 local function wantPrompt()
-  return not R and not dismissed and my.isInPit and my.speedKmh < 2 and not sim.isReplayActive
-    and L.needs(D, cfg, blownNow(), risk).any
+  if dismissed or not canOpen() then return false end
+  return L.needs(D, cfg, blownNow(), risk).any or boxTime < 12 -- sprawne auto: krótkie przypomnienie, potem panel znika
 end
 
 local canvas
@@ -1384,10 +2088,10 @@ local function withFont(fn, ...)
 end
 
 local function updateVRPanel()
-  if not sim.isVRConnected or not (R or wantPrompt()) then return end
-  canvas = canvas or ui.ExtraCanvas(vec2(PW, PH) * 2, 4)
+  if not sim.isVRConnected or not (R or M or wantPrompt()) then return end
+  canvas = canvas or ui.ExtraCanvas(vec2(PW, MH) * 2, 4)
   canvas:clear(rgbm(0, 0, 0, 0))
-  canvas:update(function() withFont(drawPanel, vec2(0, 0), 2) end)
+  canvas:update(function() if M then withFont(drawMenu, vec2(0, 0), 2) else withFont(drawPanel, vec2(0, (MH - PH) * 2), 2) end end)
   canvas:mipsUpdate()
 end
 
@@ -1401,16 +2105,24 @@ function script.update(dt)
   trackDamage()
   if my.speedKmh > 20 then dismissed = false end
 
-  local prompt = wantPrompt()
-  if R or prompt then poll() end
-  if R then
+  trackGlass()
+  -- mechanicy gry nie tankują za kierowcę
+  if cfg.MANUAL_PIT ~= 0 and yes(my.isRefueling) and lastFuel and my.fuel > lastFuel + 0.05 then physics.setCarFuel(0, lastFuel)
+  else lastFuel = my.fuel end
+
+  local prompt = canOpen()
+  boxTime = my.isInPit and my.speedKmh < 2 and boxTime + dt or 0
+  if R or M or prompt then poll() end
+  if M then
+    if my.speedKmh > 5 or not my.isInPit then M = nil else updateMenu(dt) end
+  elseif R then
     if my.speedKmh > 10 then
       stopRepair(false) -- ktoś wypchnął auto z boksu
     else updateRepair(dt) end
   elseif prompt then
     if I.act and not crewBusy() then
       startHold = startHold + dt
-      if startHold > 0.6 then startHold = 0; startRepair() end
+      if startHold > 0.6 then startHold = 0; openMenu() end
     else startHold = 0 end
   else startHold = 0 end
 
@@ -1442,8 +2154,19 @@ function script.draw3D()
       end
     end
   end
-  if canvas and sim.isVRConnected and (R or wantPrompt()) then
-    if R then
+  if canvas and sim.isVRConnected and (R or M or wantPrompt()) then
+    if M then
+      -- lista wisi w miejscu, żeby dało się patrzeć na kolejne wiersze
+      if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -0.1, 0) end
+      quad.pos, quad.width = M.pos, 1
+      local n = (eye - M.pos):normalize()
+      local a = sim.headsetLook:dot(n)
+      if a < -0.2 then
+        local hit = eye + sim.headsetLook * ((M.pos - eye):dot(n) / a)
+        local across = vec3(hit.x - M.pos.x, 0, hit.z - M.pos.z):length()
+        M.eyeY = across < 0.55 and ((M.pos.y - hit.y) / quad.width * PW + MH / 2) or nil
+      end
+    elseif R then
       local t = world(R.targets[1].p)
       local d = vec3(eye.x - t.x, 0, eye.z - t.z):normalize()
       quad.pos = vec3(t.x + d.x * 0.15, t.y + 0.42, t.z + d.z * 0.15)
@@ -1452,7 +2175,8 @@ function script.draw3D()
       quad.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -0.15, 0)
       quad.width = 0.8
     end
-    quad.height = quad.width * PH / PW
+    quad.height = quad.width * MH / PW
+    if not M then quad.pos = quad.pos + vec3(0, (MH - PH) / 2 / PW * quad.width, 0) end -- panel leży na dole płótna
     quad.textures.txPanel = canvas
     quad.values.gWhite = sim.whiteReferencePoint
     render.setBlendMode(render.BlendMode.AlphaBlend)
@@ -1469,9 +2193,10 @@ function script.drawUI()
   if sim.isReplayActive or sim.isVRConnected then return end
   local scale = ac.getUI().uiScale or 1
   local w, h = sim.windowWidth / scale, sim.windowHeight / scale
-  if R or wantPrompt() then
+  if R or M or wantPrompt() then
     local k = math.min(1, (w - 40) / PW)
-    withFont(drawPanel, vec2(w / 2 - PW * k / 2, h - (PH + 60) * k), k)
+    local o = vec2(w / 2 - PW * k / 2, h - ((M and MH or PH) + 60) * k)
+    if M then M.box = { x = o.x, y = o.y, k = k }; withFont(drawMenu, o, k) else withFont(drawPanel, o, k) end
   elseif note and now < note.till then
     withFont(function()
       local s = ui.measureDWriteText(note.text, 26)
@@ -1484,7 +2209,8 @@ end
 ac.onOnlineWelcome(function(_, config)
   cfg = L.readConfig(function(k, d) return config:get('FR_PIT_REPAIR', k, d) end)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
-  parts, cuts = {}, {}
+  parts, cuts, model, glass = {}, {}, nil, { list = {} }
+  if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
 end)
 
@@ -1501,10 +2227,13 @@ ac.onRelease(function()
   for id in pairs(hidden) do setPart(id, true) end
   if steering then physics.offsetUserSteering(0, false) end
   if cam then cam:dispose() end
+  if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(false) end
 end)
 
-local function simulate(body, susp)
+local function simulate(body, susp, rear)
   if body then D.body[0] = 60 end
+  if rear then D.body[1] = 60 end
+  if body and #glass.list > 0 then D.glass, glass.fixed = true, nil end
   if susp then D.susp[1] = 0.6 end
   writeBody()
   dismissed, graceUntil = false, now + 2
@@ -1522,8 +2251,9 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     ui.separator()
     ui.text(T('test'))
     if ui.button(T('testFront')) then simulate(true, false) end
+    if ui.button(T('testRear')) then simulate(false, false, true) end
     if ui.button(T('testWheel')) then simulate(false, true) end
-    if ui.button(T('testAll')) then simulate(true, true) end
+    if ui.button(T('testAll')) then simulate(true, true, true) end
     if ui.button(T('testClear')) then clearAll(); writeBody() end
   end
   return false

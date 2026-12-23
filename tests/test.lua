@@ -40,8 +40,8 @@ check('moment', L.nmState(20) == 'none' and L.nmState(80) == 'loose' and L.nmSta
 for k in pairs(L.TEXT.PL) do check('tekst EN: ' .. k, L.TEXT.EN[k] ~= nil) end
 for k, v in pairs(L.TEXT.EN) do check('tekst PL: ' .. k, L.TEXT.PL[k] ~= nil and (v:find('{K}') ~= nil) == (L.TEXT.PL[k]:find('{K}') ~= nil)) end
 do
-  local D = L.newDamage(); check('sprawne auto', #L.buildSteps(D, cfg) == 0)
-  D.lost[1] = true; local s = L.buildSteps(D, cfg); check('zgubione koło', #s == 5 and s[1].id == 'jackIn' and s[3].id == 'wheelOn' and s[5].id == 'jackDown')
+  local D = L.newDamage(); local function plan() return L.defaultPlan(D, cfg, nil, nil, 1) end; check('sprawne auto', #L.buildSteps(D, cfg, plan()) == 0)
+  D.lost[1] = true; local s = L.buildSteps(D, cfg, plan()); check('zgubione koło', #s == 5 and s[1].id == 'jackIn' and s[3].id == 'wheelOn' and s[5].id == 'jackDown')
 end
 
 ---------------------------------------------------------------- gra
@@ -59,7 +59,7 @@ local function boot(opt)
   end
   E.lift = 0; E.liftV = 0; E.push = {}
   local body = mk(function(p) return vec3(p.x, p.y + E.lift, p.z) end)
-  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, speedKmh = 0, speedMs = 0,
+  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, maxFuel = 60, compoundIndex = 1, speedKmh = 0, speedMs = 0,
     isInPit = false, isInPitlane = false, isRefueling = false, isChangingTyres = false, isRepairing = false, enginePosition = 1,
     aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = body, worldToLocal = mk(function(p) return vec3(p.x, p.y - E.lift, p.z) end) }
   function body:clone() local l = E.lift; return mk(function(p) return vec3(p.x, p.y + l, p.z) end) end
@@ -76,7 +76,8 @@ local function boot(opt)
   if not MODEL then for _, c in ipairs({ { 'LF', 0.8, 1.3 }, { 'RF', -0.8, 1.3 }, { 'LR', 0.8, -1.3 }, { 'RR', -0.8, -1.3 } }) do
     for _, n in ipairs({ 'TYRE_', 'RIM_', 'DISC_' }) do
       E.nodes[#E.nodes + 1] = { n .. c[1], { 'WHEEL_' .. c[1], 'SUSP_' .. c[1] }, vec3(c[2], 0.33, c[3]), { vec3(0, 0.3, 0), vec3(0, -0.3, 0), vec3(0, 0, 0.3) }, { 0, 1, 2 }, 1 }
-    end end end
+    end end
+    E.nodes[#E.nodes + 1] = { 'ARCH', {}, vec3(), { vec3(0.7, 0.8, 1.2), vec3(0.9, 0.8, 1.2), vec3(0.8, 0.8, 1.4) }, { 0, 1, 2 }, 1 } end
   local function buffer(n) local b = { raw = {}, n = n }; function b:size() return self.n end; return b end
   local function meshSet(list)
     local s = {}
@@ -87,7 +88,10 @@ local function boot(opt)
     function s:alterVertices(b) list[1].now = b; E.altered = (E.altered or 0) + 1 end
     function s:getVertices() local b = buffer(#list[1][4]); for i, p in ipairs(list[1][4]) do b.raw[i - 1] = { pos = vec3(p.x, p.y, p.z) } end return b end
     function s:getIndices() local x, rep = list[1][5], list[1][6] or 1; local b = buffer(#x * rep); for r = 0, rep - 1 do for i, v in ipairs(x) do b.raw[r * #x + i - 1] = v end end return b end
-    function s:boundingSphere() return vec3(), 5 end
+    function s:boundingSphere() if not MODEL then return vec3(), 5 end
+      local n = list[1]; if not n.c then local lo, hi = vec3(99, 99, 99), vec3(-99, -99, -99); for _, p in ipairs(n[4]) do lo, hi = vec3(math.min(lo.x, p.x), math.min(lo.y, p.y), math.min(lo.z, p.z)), vec3(math.max(hi.x, p.x), math.max(hi.y, p.y), math.max(hi.z, p.z)) end; n.c = (lo + hi) * 0.5; n.r = lo:distance(hi) / 2 end
+      return n.c, n.r end
+    function s:isVisible() local n = list[1]; if E.vis[n[1]] ~= nil then return E.vis[n[1]] end return n.hide ~= true end
     function s:materialName() return 'mat' end
     function s:getAttribute() return '106.kn5' end
     function s:getParent()
@@ -103,18 +107,29 @@ local function boot(opt)
     return s
   end
   E.rests = {}
+  local function match(pat, name)
+    for p in pat:gsub('[{}]', ''):gmatch('[^,]+') do
+      if name:upper():find('^' .. p:gsub('^%s+', ''):gsub('%s+$', ''):upper():gsub('[%.%-%+]', '%%%0'):gsub('%?', '.*') .. '$') then return true end
+    end
+    return false
+  end
   local function nodeSet(f) -- f: nazwa węzła albo ROOT
     local s = {}
-    function s:size() if f == 'ROOT' then return 1 end; for _, n in ipairs(E.nodes) do for _, p in ipairs(n[2]) do if p == f then return 1 end end end return 0 end
+    local plain = f
+    if f ~= 'ROOT' and f:find('[?{]') then f = nil; for _, n in ipairs(E.nodes) do for _, p in ipairs(n[2]) do if match(plain, p) then f = f or {}; f[p] = true end end end end
+    local function is(p) if type(f) == 'table' then return f[p] end return f ~= nil and p == f end
+    function s:isActive() return E.nodeOn == nil or E.nodeOn end
+    function s:setVisible(v) E.nodeSet = v end
+    function s:size() if f == 'ROOT' then return 1 end; for _, n in ipairs(E.nodes) do for _, p in ipairs(n[2]) do if is(p) then return 1 end end end return 0 end
     function s:at() return s end
     function s:findNodes(x) return nodeSet(x) end
     function s:findMeshes(x)
       local r = {}
       for _, n in ipairs(E.nodes) do
-        if f == 'ROOT' then if x == '?' then r[#r + 1] = n end
-        else for _, p in ipairs(n[2]) do if p == f then r[#r + 1] = n end end end
+        if f == 'ROOT' then if x == '?' or match(x, n[1]) then r[#r + 1] = n end
+        else for _, p in ipairs(n[2]) do if is(p) then r[#r + 1] = n; break end end end
       end
-      if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 } } end
+      if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } end
       return meshSet(r)
     end
     function s:createNode(id) local n = { id = id, m = mat() }; E.copies[#E.copies + 1] = n
@@ -129,13 +144,19 @@ local function boot(opt)
       function b:configured() return b.name ~= nil end; function b:down() return b.on or false end; function b:boundTo() return b.name end
       function b:control() end; return b end,
     getUI = function() return E.ui end, isKeyDown = function(k) return E.keys[k] or false end, isGamepadButtonPressed = function(g, b) return g == 0 and E.pad[b] or false end,
-    GamepadButton = { A = 'A', B = 'B', X = 'X', DPadLeft = 'L', DPadRight = 'R' }, SessionType = { Race = 3 },
+    GamepadButton = { A = 'A', B = 'B', X = 'X', DPadLeft = 'L', DPadRight = 'R', DPadUp = 'U', DPadDown = 'D' }, SessionType = { Race = 3 },
     getVR = function() return E.vr end, setVRHandBusy = call('busy'), setVRHandVibration = call('vib'), setMessage = call('msg'),
     grabCamera = function() E.cam = { transform = {}, dispose = function(c) c.dead = true end }; return E.cam end, findNodes = ref,
     onOnlineWelcome = function(f) E.welcome = f end, onSessionStart = function(f) E.session = f end, onCarJumped = function(_, f) E.jumped = f end, onRelease = function(f) E.release = f end }
   physics = {}
   for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
+  if not opt.old then
+    physics.setTyresCompound = call('compound')
+    physics.setSuspensionDamage = function(_, i, v) E.calls[#E.calls + 1] = { 'susp', i, v }; if not opt.stubborn then E.car.suspensionDamage[i] = v end end
+    ac.getTyresName = function(_, i) return ({ [0] = 'S', 'M', 'H' })[i] end; ac.getTyresLongName = function(_, i) return ({ [0] = 'Soft', 'Medium', 'Hard' })[i] end
+    ac.areTyresLegal = function(n) return n ~= 'H' end; ac.disableQuickMenuPitstop = function(v) E.quick = v end
+  end
   physics.addForce = function(_, _, _, f) E.push[#E.push + 1] = f.y * 0.003 * (opt.power or 1) end
   physics.setCarBodyDamage = function(_, v) E.calls[#E.calls + 1] = { 'body', v }; for i = 0, 3 do E.car.damage[i] = v[i] end end
   physics.resetCarState = function() E.calls[#E.calls + 1] = { 'reset' }; for i = 0, 3 do E.car.damage[i] = 0; E.car.suspensionDamage[i] = 0 end; E.car.fuel = 5; E.jumped(0) end
@@ -146,7 +167,7 @@ local function boot(opt)
   render = { BlendMode = {}, DepthMode = {}, CullMode = {}, setBlendMode = function() end, setDepthMode = function() end, setCullMode = function() end,
     circle = function() end, shaderedQuad = function(q) assert(q.textures.txPanel); E.quads = E.quads + 1 end,
     createMouseRay = function() return { sphere = function(_, c, r) return E.ray and c:distance(E.ray) < r and 1 or -1 end } end }
-  ui = { KeyIndex = { Space = 'sp', Left = 'l', Right = 'r', Back = 'bk', T = 't' }, Icons = {}, OnlineExtraFlags = {}, WindowFlags = {},
+  ui = { KeyIndex = { Space = 'sp', Left = 'l', Right = 'r', Up = 'u', Down = 'd', Back = 'bk', T = 't' }, Icons = {}, OnlineExtraFlags = {}, WindowFlags = {},
     measureDWriteText = function(t, s) return vec2(#t * s * 0.5, s * 1.3) end, dwriteDrawText = function(t) E.text[#E.text + 1] = t end, drawRectFilled = function() end,
     pushDWriteFont = function() end, popDWriteFont = function() end, separator = function() end, text = function() end, textWrapped = function() end, button = function(t) return E.click == t end,
     ExtraCanvas = function() return { clear = function() end, mipsUpdate = function() end, update = function(_, f) f() end } end,
@@ -188,10 +209,11 @@ local function robot(set, nm)
   run(120, function()
     local s = table.concat(E.text, '|')
     for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wyjmij krzywy wahacz', 'Załóż nowy wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
-    if s:find('Puść ', 1, true) then on = false
+    if s:find('Co robisz w boksie', 1, true) then on = not on
+    elseif s:find('Puść ', 1, true) then on = false
     elseif s:find('PUŚĆ', 1, true) and not nm then on = false
     elseif nm and (s:find('puść na zielonym', 1, true) or s:find('PUŚĆ', 1, true)) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
-    else on = s:find('Naciśnij', 1, true) ~= nil or s:find('Przytrzymaj', 1, true) ~= nil or s:find('puść na zielonym', 1, true) ~= nil end
+    else on = s:find('Naciśnij', 1, true) ~= nil or s:find('Przytrzymaj', 1, true) ~= nil or s:find('Trzymaj', 1, true) ~= nil or s:find('puść na zielonym', 1, true) ~= nil end
     set(on)
     return s:find('Naprawa skończona', 1, true) ~= nil or (E.sim.isVRConnected and calls('msg') > 0)
   end)
@@ -207,15 +229,17 @@ park(); check('pytanie w boksie z klawiszem', shown('Przytrzymaj') and shown('SP
 local seen = robot(function(v) E.keys.sp = v end)
 check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wyjmij krzywy wahacz'] and seen['Załóż nowy wahacz'] and seen['Dokręć nakrętki'] and seen['Zdejmij część'] and seen['Przykręć nową część'])
 run(3)
-check('pełny reset raz', calls('reset') == 1); check('paliwo oddane', E.car.fuel == 33)
+check('naprawa bez resetu', calls('reset') == 0 and calls('susp') == 1 and E.car.suspensionDamage[1] == 0); check('paliwo oddane', E.car.fuel == 33)
 check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('karoseria odtworzona', E.nodes[1].now.raw[0].pos.y == 0.2 and E.vis.BODY == true)
 check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies == 6 and #E.rests == 0; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
-do local km = {}; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' then km[c[3]] = c[4] end end
-  check('zużycie opon', km[1] == 0 and km[0] == 10 and km[2] == 12) end
+check('stare koło: opona bez zmian', calls('setTyresVirtualKM') == 0 and calls('compound') == 0)
 
 -- 1b. zdjęte części leżą obok
 local function key(n, sec) for _ = 1, n do E.keys.sp = true; run(sec); E.keys.sp = nil; run(0.05) end end
-boot(); crash(60, 0.5); park(); key(1, 0.7); run(0.1); key(5, 0.62); key(1, 0.1); run(0.2)
+local function start() key(1, 0.7); check('lista prac', shown('Co robisz w boksie')); key(1, 0.05) end
+local function press(k) E.keys[k] = true; run(0.06); E.keys[k] = nil; run(0.06) end
+local function rowIs(s) return shown(s) end
+boot(); crash(60, 0.5); park(); start(); run(0.1); key(5, 0.62); key(1, 0.1); run(0.2)
 check('koło znika od razu', E.vis.TYRE_RF == false and E.vis.RIM_RF == false); run(1.2)
 do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.3) < 0.01)
   check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.i and c.mat) end
@@ -231,14 +255,14 @@ do local m = find('frpr_z0').m:transformPoint(vec3(0, 0.27, 2.2)); check('zderza
 key(1, 0.1); run(1.2); check('zderzak wrócił', E.nodes[1].now.raw[1].pos.x == 0.8 and E.vis.BODY == true and not find('frpr_z0') and not find('frpr_body'))
 E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('po przerwaniu czysto', not find('armOld'))
 -- zderzak jako osobna część i auto bez możliwości cięcia
-boot(); E.bumper = true; crash(60); park(); key(1, 0.7); key(4, 0.62); key(1, 0.1); run(1); check('osobny zderzak', E.vis.FRONT == false and E.vis.BODY == nil and find('z0') ~= nil)
+boot(); E.bumper = true; crash(60); park(); start(); key(4, 0.62); key(1, 0.1); run(1); check('osobny zderzak', E.vis.FRONT == false and E.vis.BODY == nil and find('z0') ~= nil)
 boot({ cfg = { CUT_BUMPERS = 0 } }); crash(60); park(); seen = robot(function(v) E.keys.sp = v end); check('bez cięcia: jeden krok', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
 check('nazwy węzłów gry nie przeszkadzają', #L.insideModel({ 'EXT_BODY', 'EXT_BODY', 'FBX: MODEL.FBX', 'DRIVER_X' }) == 2 and #L.insideModel({ 'A', 'B', 'C', 'D' }) == 3)
 check('nazwy: lakier to nie wnętrze', L.isBodywork({ 'PAINT_BODY' }) and not L.isBodywork({ 'INT_DASH' }) and not L.isBodywork({ 'A', 'HEADLIGHTS' }))
 
 -- 1c. podnośnik: obowiązkowy, podnosi, trzyma, opuszcza; także gdy siła gry działa inaczej niż zakładamy
 for _, power in ipairs({ 1, 4, 0 }) do
-  boot({ jack = true, power = power }); crash(0, 0.5); park(); key(1, 0.7); run(0.1); check('najpierw podnośnik', shown('Wsuń podnośnik'))
+  boot({ jack = true, power = power }); crash(0, 0.5); park(); start(); run(0.1); check('najpierw podnośnik', shown('Wsuń podnośnik'))
   key(1, 0.1); run(1); check('pompowanie', shown('Pompuj')); local a = E.lift
   for _ = 1, 3 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
   check('jeszcze nie koło', shown('Pompuj') and not shown('Odkręć'))
@@ -247,14 +271,14 @@ for _, power in ipairs({ 1, 4, 0 }) do
   if power > 0 then check('auto wisi: ' .. E.lift, E.lift > 0.085 and E.lift < 0.115); local lo, hi = 9, 0
     run(3, function() lo, hi = math.min(lo, E.lift), math.max(hi, E.lift) end); check(string.format('stoi spokojnie: %.4f, szczyt %.3f', hi - lo, E.maxLift), hi - lo < 0.004 and E.maxLift < 0.14) end
   E.keys.bk = true; run(1); E.keys.bk = nil; check('nie można przerwać na podnośniku', shown('opuść auto'))
-  seen = robot(function(v) E.keys.sp = v end); run(2); check('opuszczone', E.lift < 0.005 and calls('reset') == 1)
+  seen = robot(function(v) E.keys.sp = v end); run(2); check('opuszczone', E.lift < 0.005 and calls('susp') == 1)
   local left = 0; for _, c in ipairs(E.copies) do if not c.dead then left = left + 1 end end; check('podnośnik zniknął', left == 0)
 end
 
 -- 2. podpowiedzi zmieniają się z urządzeniem
 boot(); crash(60); park(); E.pad.R = true; run(0.05); E.pad.R = nil; run(0.05); check('pad: A', shown('A') and not shown('SPACJA'))
 E.btn.Action.name = 'Button 5'; E.btn.Action.on = true; run(0.1); check('kierownica: nazwa przycisku', shown('Button 5'))
-run(1); E.btn.Action.on = false; run(0.1); check('kierownica zaczyna naprawę', shown('Odkręć uszkodzoną część'))
+run(1); E.btn.Action.on = false; run(0.1); E.btn.Action.on = true; run(0.05); E.btn.Action.on = false; run(0.1); check('kierownica zaczyna naprawę', shown('Odkręć uszkodzoną część'))
 
 -- 3. mysz
 E.ray = vec3(0.24, 0.6, 2.2); E.ui.mouseDelta = vec2(1, 0); run(0.1); check('mysz: podpowiedź', shown('LEWY PRZYCISK MYSZY'))
@@ -265,7 +289,7 @@ E.keys.t = true; run(4.3); E.keys.t = nil; run(0.1)
 check('taśma: połowa uszkodzeń', math.abs(E.car.damage[0] - 30) < 0.01); check('taśma nie rusza paliwa', calls('reset') == 0)
 
 -- 5. przerwanie
-boot(); crash(0, 0.5); park(); E.keys.sp = true; run(0.7); E.keys.sp = nil; run(0.1); check('start', shown('Odkręć nakrętki'))
+boot(); crash(0, 0.5); park(); start(); run(0.1); check('start', shown('Odkręć nakrętki'))
 E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('przerwane', not shown('Odkręć nakrętki') and calls('reset') == 0)
 
 -- 6. zwykły pit stop nie naprawia za kierowcę
@@ -285,7 +309,7 @@ park(); check('pyta o koło', shown('prawy przód')); robot(function(v) E.keys.s
 for _, nm in ipairs({ 60, 140 }) do
   boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, nm); run(4); check('od razu nie pyta drugi raz', not shown('luźne koło'))
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 100, 28; run(12); check('ostrzeżenie o kole', shown('Koło jest luźne'))
-  park(); check('proponuje dokręcenie', shown('luźne koło (prawy przód)')); E.calls = {}; E.vis = {}; key(1, 0.7); run(0.1)
+  park(); check('proponuje dokręcenie', shown('luźne koło (prawy przód)')); E.calls = {}; E.vis = {}; start(); run(0.1)
   check('właściwy krok ' .. nm, shown(nm > 130 and 'Wymień zerwane nakrętki' or 'Dokręć nakrętki')); robot(function(v) E.keys.sp = v end); run(2)
   check('bez resetu i bez zdejmowania', calls('reset') == 0 and E.vis.RIM_RF ~= false)
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; run(80); check('koło już trzyma', calls('blowTyres') == 0 and not shown('Koło jest luźne'))
@@ -293,17 +317,70 @@ end
 
 -- 8. VR: wzrok + spust, dotyk dłonią, panel 3D, horyzont poziomo
 boot({ vr = true }); E.car.suspensionDamage[1] = 0.5; run(2); park(); check('VR: panel 3D', E.quads > 0 and shown('SPUST'))
-E.vr.hands[1].triggerIndex = 1; run(0.7); E.vr.hands[1].triggerIndex = 0; run(0.1)
+E.vr.hands[1].triggerIndex = 1; run(0.7); E.vr.hands[1].triggerIndex = 0; run(0.1); check('VR: lista', shown('Co robisz') and shown('użyj gałki'))
+E.vr.hands[1].thumbstick = vec2(0, -1); run(0.1); E.vr.hands[1].thumbstick = vec2(0, 0); run(0.1); check('VR: gałka wybiera', shown('2/')); E.vr.hands[1].thumbstick = vec2(0, 1); run(0.1); E.vr.hands[1].thumbstick = vec2(0, 0); run(0.1)
+E.vr.hands[1].triggerIndex = 1; run(0.05); E.vr.hands[1].triggerIndex = 0; run(0.1)
 check('VR: naprawa', shown('Odkręć nakrętki') and shown('Spójrz na punkt')); check('VR: poziomo', E.cam.transform.look.y == 0 and E.cam.transform.position.y == 1.15 and E.cam.ownShare == 1)
 E.vr.hands[1].transform.position = vec3(-0.98, 0.33 + 0.075, 1.3); E.vr.hands[1].triggerIndex = 1; run(0.8); E.vr.hands[1].triggerIndex = 0; run(0.05); check('VR: dłoń odkręca', shown('1/5'))
-E.calls = {}; robot(function(v) E.vr.hands[1].triggerIndex = v and 1 or 0 end); check('VR: do końca', calls('reset') == 1)
+E.calls = {}; robot(function(v) E.vr.hands[1].triggerIndex = v and 1 or 0 end); check('VR: do końca', calls('susp') == 1)
 
 -- 9. sesje, teleport, sprzątanie
 boot(); crash(60, 0.5); E.jumped(0); run(2.1); park(); check('teleport nie kasuje w wyścigu', shown('uszkodzone'))
-E.keys.sp = true; run(0.7); E.keys.sp = nil; E.session(); run(0.1); check('nowa sesja czyści', not shown('Odkręć'))
+start(); E.session(); run(0.1); check('nowa sesja czyści', not shown('Odkręć'))
 boot(); E.sim.raceSessionType = 2; crash(60); E.car.damage[0] = 0; E.jumped(0); run(2.1); park(); check('kwalifikacje: teleport kasuje', not shown('uszkodzone'))
-boot({ cfg = { TEST_MODE = 1 } }); park(); E.click = 'Jedno i drugie'; E.panel(); E.click = nil; run(0.1); check('test: symulacja', shown('przód') and shown('Przytrzymaj'))
-E.keys.sp = true; run(0.7); E.keys.sp = nil; E.release(); run(0.1); check('zwolnienie skryptu', E.cam.dead)
+boot({ cfg = { TEST_MODE = 1 } }); park(); E.click = 'Wszystko'; E.panel(); E.click = nil; run(0.1); check('test: symulacja', shown('przód') and shown('Przytrzymaj'))
+start(); E.release(); run(0.1); check('zwolnienie skryptu', E.cam.dead)
+
+-- 10. lista prac: kierowca decyduje sam
+local function toRow(label) for _ = 1, 25 do for _, x in ipairs(E.text) do end
+    local s = E.sel and E.sel() ; if s and s:find(label, 1, true) then return true end; press('d') end return false end
+do -- zaznaczony wiersz ma strzałki wokół wartości: < ... >, a etykieta stoi tuż przed nią
+  function MARK() for i, x in ipairs(E.text) do if x:find('^<  ') then return E.text[i - 1] .. ' = ' .. x end end return E.text[3] end
+end
+local function open() key(1, 0.7); E.sel = MARK end
+boot(); run(13); park(); check('sprawne auto: krótkie przypomnienie', shown('Boks: opony, paliwo, naprawa')); run(13); check('potem znika', not shown('Boks:')); open(); check('ale lista się otwiera', shown('nic nie wybrano'))
+press('sp'); check('nic nie wybrano: zamyka', not shown('Co robisz') and not shown('Odkręć'))
+-- nowe koło, a krzywy wahacz zostaje
+boot(); crash(0, 0.5); park(); open(); check('wahacz w planie', toRow('Wahacz: prawy przód') and MARK():find('wymień')); press('r'); check('wahacz zostaje', MARK():find('zostaw') ~= nil)
+check('wiersz koła', toRow('Koło: prawy przód') and MARK():find('zostaw stare')); press('r'); check('mieszanka Soft', MARK():find('nowe: Soft') ~= nil); press('r'); check('Medium', MARK():find('nowe: Medium') ~= nil); press('r'); check('niedozwolona pominięta', MARK():find('zostaw stare') ~= nil); press('l'); press('l'); check('w lewo', MARK():find('nowe: Soft') ~= nil)
+for _ = 1, 20 do press('u'); if shown('1/') then break end end
+check('jedna praca', shown('prace: 1')); press('sp'); check('zaczyna od koła', shown('Odkręć nakrętki')); seen = robot(function(v) E.keys.sp = v end); run(2)
+check('nowe koło bez wahacza', seen['Zdejmij koło'] and not seen['Wyjmij krzywy wahacz'] and calls('susp') == 0 and calls('reset') == 0 and E.car.suspensionDamage[1] == 0.5)
+do local c, k; for _, x in ipairs(E.calls) do if x[1] == 'compound' then c = x end; if x[1] == 'setTyresVirtualKM' then k = x end end check('założona mieszanka', c and c[3] == 1 and c[4] == 0 and k[3] == 1 and k[4] == 0) end
+key(1, 0.7); check('można wrócić do listy', shown('Co robisz')); press('bk'); check('Backspace zamyka', not shown('Co robisz'))
+-- wszystkie koła naraz
+boot(); park(); open(); check('wszystkie koła', toRow('Wszystkie koła')); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end; check('cztery prace', shown('prace: 4')); press('sp'); robot(function(v) E.keys.sp = v end); run(2); check('cztery nowe opony', calls('compound') == 4 and calls('setTyresVirtualKM') == 4)
+-- tankowanie
+boot(); park(); open(); check('paliwo', toRow('Paliwo (jest 33 L)')); press('sp'); press('sp'); press('l'); check('litry', MARK():find('+9 L', 1, true) ~= nil); for _ = 1, 20 do press('u'); if shown('1/') then break end end
+press('sp'); check('wlew', shown('Otwórz wlew paliwa')); key(1, 0.05); check('kanister', shown('Tankuj') and find('can') ~= nil); E.keys.sp = true; run(1); check('leje się', shown('/ 9 L') and E.car.fuel > 34 and E.car.fuel < 37); E.keys.sp = nil; run(0.5); local f0 = E.car.fuel; run(1); check('puszczenie zatrzymuje', E.car.fuel == f0)
+E.keys.sp = true; run(3); E.keys.sp = nil; run(0.1); check('zatankowane', math.abs(E.car.fuel - 42) < 0.01 and shown('Zamknij wlew')); key(1, 0.05); run(0.1); check('kanister znika', not find('can') and calls('reset') == 0)
+boot(); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('mechanicy nie tankują', E.car.fuel == 33 and E.quick == true); E.release(); check('menu gry oddane', E.quick == false)
+boot({ cfg = { MANUAL_PIT = 0 } }); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('wyłączone: mechanicy tankują', E.car.fuel == 40)
+-- przednia szyba
+local function crack(mesh, node) boot(); E.nodes[#E.nodes + 1] = { 'CRACK', { 'DAMAGE_GLASS_CENTER_1' }, vec3(), { vec3(-0.6, 0.85, 0.7), vec3(0.6, 0.85, 0.7), vec3(0, 1.1, 0.2) }, { 0, 1, 2 }, 1, hide = mesh }; E.nodeOn = node end
+crack(true); run(1.5); crash(60); check('szyba cała', not shown('szyba')); E.vis.CRACK = true; run(0.1); park(); check('pęknięta szyba', shown('szyba')); start(); seen = robot(function(v) E.keys.sp = v end); run(1); check('szyba wymieniona', E.vis.CRACK == false); run(2); check('nie pyta o szybę', not shown('szyba'))
+crack(true); run(1.5); crash(60); E.vis.CRACK = true; run(0.1); park(); open(); check('szyba w planie', toRow('Przednia szyba')); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end; press('sp'); robot(function(v) E.keys.sp = v end); E.vis.CRACK = false; run(0.2); check('zostawiona szyba dalej pęknięta', E.vis.CRACK == true)
+crack(false); run(1.5); crash(30); park(); check('stan nieczytelny: słabe uderzenie', not shown('szyba')); crack(false); run(1.5); crash(60); park(); check('stan nieczytelny: mocne uderzenie', shown('szyba'))
+-- spojler
+do
+  boot(); local v = {}; for x = -9, 9 do v[#v + 1] = vec3(x / 10, 1.05, -2.2); v[#v + 1] = vec3(x / 10, 1.1, -2.0) end
+  local i = {}; for k = 0, #v - 3 do i[#i + 1] = k; i[#i + 1] = k + 1; i[#i + 1] = k + 2 end
+  E.nodes[#E.nodes + 1] = { 'AERO', {}, vec3(), v, i, 3 }
+  E.car.damage[1] = 60; run(2); park(); check('spojler do wymiany', shown('spojler')); open(); check('spojler w planie', toRow('Spojler')); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end; press('sp'); robot(function(q) E.keys.sp = q end); run(1)
+  check('krzywy spojler dalej przeszkadza', math.abs(E.car.damage[1] - 18) < 0.01); open(); check('można go dorobić', toRow('Spojler')); for _ = 1, 20 do press('u'); if shown('1/') then break end end; press('sp'); check('krok spojlera', shown('Odkręć spojler')); key(2, 0.85); key(1, 0.05); run(1); check('spojler obok', E.vis.AERO == false and find('frpr_wing') ~= nil); robot(function(q) E.keys.sp = q end); run(1)
+  check('spojler nowy', E.vis.AERO == true and E.car.damage[1] == 0)
+end
+-- gra nie przyjmuje naprawy zawieszenia albo CSP jest starszy: pełne przywrócenie auta, reszta uszkodzeń zostaje
+for _, o in ipairs({ { stubborn = true }, { old = true } }) do
+  boot(o); E.car.suspensionDamage[2] = 0.4; E.car.wheels[3].isBlown = true; crash(60, 0.5); park(); open()
+  toRow('Wahacz: lewy tył'); press('r'); toRow('Koło: prawy tył'); press('l'); for _ = 1, 20 do if MARK():find('zostaw stare') then break end press('l') end; toRow('Nadwozie'); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end
+  check('plan: jedna praca', shown('prace: 1')); press('sp'); robot(function(v) E.keys.sp = v end); run(4)
+  check('pełne przywrócenie raz', calls('reset') == 1 and E.car.fuel == 33 and E.car.damage[0] == 60 and calls('blowTyres') == 1)
+  E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; E.calls = {}; run(0.2); local off; for _, c in ipairs(E.calls) do if c[1] == 'offsetUserSteering' then off = c[2] end end; check('drugi wahacz dalej krzywy', off and math.abs(off) > 0.01)
+end
+-- mysz i kierownica w liście
+boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960, 1080 - 400 + 58 + 38 + 10); run(0.1); check('mysz wskazuje wiersz', MARK():find('Nadwozie: przód') ~= nil and shown('Kliknij wiersz')); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.05); check('kliknięcie zmienia', MARK():find('zostaw') ~= nil)
+boot(); crash(60); E.btn.Action.name, E.btn['Next bolt'].name = 'Button 5', 'Button 6'; park(); E.btn.Action.on = true; run(0.7); E.btn.Action.on = false; run(0.1); E.btn['Next bolt'].on = true; run(0.05); E.btn['Next bolt'].on = false; run(0.05); check('kierownica: następny wiersz', MARK and MARK():find('Nadwozie: przód') ~= nil)
 
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
@@ -311,8 +388,8 @@ if DRAW then -- podgląd panelu do obrazka
     ui.drawRectFilled = function(p, q, col) DRAW('rect', p.x, p.y, q.x, q.y, col.r, col.g, col.b, col.mult) end
     ui.measureDWriteText = function(t, s) return vec2(MEASURE(t, s), s * 1.3) end
     script.drawUI(); ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText = a, b, c end
-  boot(); crash(60, 0.5); park(); E.keys.sp = true; run(0.3); shot('a'); E.keys.sp = nil
-  E.keys.sp = true; run(0.7); E.keys.sp = nil; run(0.1); shot('b')
+  boot(); park(); run(1); shot('a0'); boot(); crash(60, 0.5); park(); E.keys.sp = true; run(0.3); shot('a'); E.keys.sp = nil
+  key(1, 0.7); shot('m1'); press('d'); press('d'); press('r'); shot('m2'); press('u'); press('u'); key(1, 0.05); run(0.1); shot('b')
   E.btn.Action.name, E.btn['Previous bolt'].name, E.btn['Next bolt'].name = 'Button 5', 'POV left', 'POV right'
   for _ = 1, 5 do E.btn.Action.on = true; run(0.62); E.btn.Action.on = false; run(0.05) end
   E.btn.Action.on = true; run(0.05); E.btn.Action.on = false; run(0.05)

@@ -1,4 +1,4 @@
-# FR Pit Repair 0.4.1 (wersja testowa)
+# FR Pit Repair 0.5.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -20,6 +20,16 @@ TEST_MODE = 1
 
 3. Ustaw na serwerze uszkodzenia (Damage) powyżej 0%.
 4. Na prawdziwy wyścig ustaw `TEST_MODE = 0`.
+
+## Lista prac
+
+W swoim boksie przytrzymaj „Pracę”, a otworzy się lista. Działa także w sprawnym aucie (opony, paliwo). Uszkodzenia są od razu zaznaczone do naprawy, więc drugie naciśnięcie zaczyna pracę. Każdą pozycję można zmienić na „zostaw”, wtedy uszkodzenie zostaje w aucie.
+
+- **Koła**: stare, nowe z wybraną mieszanką albo samo dokręcenie luźnego; każde osobno lub wszystkie naraz.
+- **Wahacze, zderzaki, boki, spojler, przednia szyba, silnik**: wymień albo zostaw.
+- **Paliwo**: wybierasz litry (strzałki po 1 L, spacja po 5 L), a potem tankujesz, trzymając „Pracę”.
+
+Strzałki góra/dół wybierają wiersz, lewo/prawo zmieniają wartość. Na kierownicy wiersz wybierają „Poprzednia” i „Następna”, a wartość zmienia „Akcja”. W VR patrzysz na wiersz albo używasz gałki.
 
 ## Sterowanie
 
@@ -57,15 +67,21 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | `JACK_PUMPS` | `6` | ile razy trzeba pompnąć |
 | `JACK_LIFT_M` | `0.1` | na ile metrów unosi się auto |
 | `CUT_BUMPERS` | `1` | `1` = zderzak wtopiony w karoserię jest wycinany z modelu |
-| `FRONT_CUT_M` | `0.5` | wysokość cięcia przodu w metrach od ziemi (zmień, gdy tnie za wysoko lub za nisko) |
-| `REAR_CUT_M` | `0.6` | to samo dla tyłu |
+| `FRONT_CUT_M` | `0` | wysokość cięcia przodu w metrach od ziemi, `0` = skrypt dobiera ją do auta |
+| `REAR_CUT_M` | `0` | to samo dla tyłu |
+| `WING_PART` | lista nazw | nazwy spojlera w modelu auta |
+| `WING_MIN` | `40` | od jakiego uszkodzenia tyłu do wymiany jest też spojler |
+| `GLASS_MIN` | `40` | od jakiego uszkodzenia przodu pęka szyba, gdy gra nie podaje jej stanu |
+| `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują, a szybkie menu pit stopu jest wyłączone |
+| `FUEL_LPS` | `3` | litry na sekundę przy tankowaniu |
+| `FUEL_SIDE` | `R` | strona wlewu: `L` albo `R` |
 | `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne w panelu sterowania |
 
 ## Lista do sprawdzenia w grze
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.4.1 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.5.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -74,6 +90,11 @@ Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu
 - [ ] Krzywy wahacz zjeżdża na ziemię, a nowy wchodzi na jego miejsce.
 - [ ] Zderzak odjeżdża na bok i wraca, a lakier na nim i na aucie wygląda normalnie.
 - [ ] Po naprawie paliwo i zużycie pozostałych opon są takie jak przed nią.
+- [ ] Lista prac otwiera się w boksie, strzałki i spacja działają, pominięte uszkodzenie zostaje.
+- [ ] Nowe koło ma wybraną mieszankę, a stare zachowuje zużycie.
+- [ ] Pęknięta przednia szyba jest na liście i po wymianie jest cała.
+- [ ] Spojler schodzi po „Rozbij tył” i wraca.
+- [ ] Tankowanie dolewa wybraną liczbę litrów, a mechanicy gry nie tankują.
 - [ ] Prawdziwa kraksa: zawieszenie jest naprawione, auto jedzie prosto.
 - [ ] Zwykły pit stop (paliwo, opony) nie naprawia nadwozia.
 - [ ] Podpowiedź zmienia się po użyciu pada, kierownicy i myszy.
@@ -86,11 +107,13 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
 - Inni kierowcy nie widzą zdejmowanych części.
-- CSP nie ma osobnej naprawy zawieszenia, więc skrypt resetuje stan auta, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
+- Zawieszenie naprawiane jest osobno dla każdego koła. Gdy gra tego nie przyjmie, skrypt przywraca całe auto, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
+- Szybę można wymienić tylko w autach, których model ma pęknięcia przedniej szyby (np. MX-5, AMG GT3, RSS Shadow V8; Supercars Gen3 i stock cary ich nie mają).
 - Opis CSP mówi, że położenie dłoni w VR jest dokładne tylko na sprzęcie Oculus. Na innych goglach wybieraj śruby wzrokiem.
 
 ## Zmiany
 
+- **0.5.0**: lista prac z wyborem, co naprawić, a co zostawić; nowe koła z wybraną mieszanką albo stare; wymiana pękniętej przedniej szyby i spojlera; ręczne tankowanie; skrypt sam rozpoznaje zderzaki i dobiera cięcie do auta (sprawdzone na modelach 11 aut).
 - **0.4.1**: skrypt znajduje zderzak w modelu auta (0.3.0 odrzucał wszystkie części po nazwach); luźne koło można dokręcić w boksie, zanim odpadnie.
 - **0.4.0**: działający podnośnik, obowiązkowy przed zdjęciem koła; nowy, pewniejszy sposób zdejmowania zderzaka (w 0.3.0 zostawał na aucie).
 - **0.3.0**: przedni i tylny zderzak odjeżdżają na bok (także wtopione w karoserię); krzywy wahacz wychodzi, a nowy wchodzi na jego miejsce.
