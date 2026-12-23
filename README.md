@@ -1,4 +1,4 @@
-# FR Pit Repair 0.3.0 (wersja testowa)
+# FR Pit Repair 0.4.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -32,6 +32,8 @@ TEST_MODE = 1
 
 Przyciski kierownicy przypisuje się w grze: nowy czat CSP, ikona żarówki, **FR Pit Repair: sterowanie**. W VR można używać także klawiatury, pada i kierownicy.
 
+Podnośnik: przed zdjęciem koła wsuń go pod próg i pompuj kolejnymi naciśnięciami „Pracy”. Po dokręceniu koła opuść auto, przytrzymując ten sam przycisk.
+
 Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna źle dokręcona nakrętka daje drgania kierownicy. Dwie lub więcej: koło odpada po 1500 m.
 
 ## Ustawienia `[FR_PIT_REPAIR]`
@@ -51,6 +53,9 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | `WHEEL_LOSS` | `1` | `1` = źle dokręcone koło może odpaść |
 | `WHEEL_LOSS_M` | `1500` | po ilu metrach |
 | `FRONT_PART`, `REAR_PART` | lista nazw | nazwy zderzaków w modelu auta |
+| `USE_JACK` | `1` | `1` = koło można zdjąć dopiero po podniesieniu auta |
+| `JACK_PUMPS` | `6` | ile razy trzeba pompnąć |
+| `JACK_LIFT_M` | `0.1` | na ile metrów unosi się auto |
 | `CUT_BUMPERS` | `1` | `1` = zderzak wtopiony w karoserię jest wycinany z modelu |
 | `FRONT_CUT_M` | `0.5` | wysokość cięcia przodu w metrach od ziemi (zmień, gdy tnie za wysoko lub za nisko) |
 | `REAR_CUT_M` | `0.6` | to samo dla tyłu |
@@ -60,9 +65,10 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.3.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.4.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
+- [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
 - [ ] Zdjęte koło kładzie się obok auta, a przy zakładaniu wraca na piastę.
 - [ ] Tarcza hamulcowa i zawieszenie zostają na aucie.
 - [ ] Krzywy wahacz zjeżdża na ziemię, a nowy wchodzi na jego miejsce.
@@ -77,7 +83,6 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Znane ograniczenia
 
-- Auto nie unosi się na lewarku.
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
 - Inni kierowcy nie widzą zdejmowanych części.
@@ -86,6 +91,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.4.0**: działający podnośnik, obowiązkowy przed zdjęciem koła; nowy, pewniejszy sposób zdejmowania zderzaka (w 0.3.0 zostawał na aucie).
 - **0.3.0**: przedni i tylny zderzak odjeżdżają na bok (także wtopione w karoserię); krzywy wahacz wychodzi, a nowy wchodzi na jego miejsce.
 - **0.2.0**: zdjęte koło naprawdę schodzi z auta i leży obok (wcześniej zostawało na miejscu); osobny krok dla aut ze zderzakiem wtopionym w karoserię; w logu nazwy znalezionych części.
 - **0.1.0**: pierwsza wersja testowa.

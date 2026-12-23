@@ -41,7 +41,7 @@ for k in pairs(L.TEXT.PL) do check('tekst EN: ' .. k, L.TEXT.EN[k] ~= nil) end
 for k, v in pairs(L.TEXT.EN) do check('tekst PL: ' .. k, L.TEXT.PL[k] ~= nil and (v:find('{K}') ~= nil) == (L.TEXT.PL[k]:find('{K}') ~= nil)) end
 do
   local D = L.newDamage(); check('sprawne auto', #L.buildSteps(D, cfg) == 0)
-  D.lost[1] = true; local s = L.buildSteps(D, cfg); check('zgubione koło', #s == 2 and s[1].id == 'wheelOn')
+  D.lost[1] = true; local s = L.buildSteps(D, cfg); check('zgubione koło', #s == 5 and s[1].id == 'jackIn' and s[3].id == 'wheelOn' and s[5].id == 'jackDown')
 end
 
 ---------------------------------------------------------------- gra
@@ -57,9 +57,12 @@ local function boot(opt)
     w[i] = { position = vec3(i % 2 == 0 and 0.8 or -0.8, 0.33, i < 2 and 1.3 or -1.3), tyreWidth = 0.28, isBlown = false,
       contactPoint = vec3(0, 0, 0), tyreVirtualKM = 10 + i }
   end
-  E.car = { wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, speedKmh = 0, speedMs = 0,
+  E.lift = 0; E.liftV = 0; E.push = {}
+  local body = mk(function(p) return vec3(p.x, p.y + E.lift, p.z) end)
+  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, speedKmh = 0, speedMs = 0,
     isInPit = false, isInPitlane = false, isRefueling = false, isChangingTyres = false, isRepairing = false, enginePosition = 1,
-    aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = mat(), worldToLocal = mat() }
+    aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = body, worldToLocal = mk(function(p) return vec3(p.x, p.y - E.lift, p.z) end) }
+  function body:clone() local l = E.lift; return mk(function(p) return vec3(p.x, p.y + l, p.z) end) end
   E.sim = { isVRConnected = opt.vr or false, isOpenVRMode = false, isOpenXRMode = false, isReplayActive = false, isPaused = false, raceSessionType = 3,
     windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
@@ -68,6 +71,7 @@ local function boot(opt)
   E.copies = {}
   E.nodes = MODEL or {
     { 'BODY', {}, vec3(), { vec3(-0.8, 0.2, 2.2), vec3(0.8, 0.2, 2.2), vec3(0, 0.4, 2.3), vec3(-0.8, 0.8, 2), vec3(0.8, 0.8, 2), vec3(0, 1, 1) }, { 0, 1, 2, 3, 4, 5 }, 80 },
+    { 'BODY_B', { 'LOD_B' }, vec3(), { vec3(-0.8, 0.2, 2.2), vec3(0.8, 0.2, 2.2), vec3(0, 0.4, 2.3) }, { 0, 1, 2 }, 60 },
     { 'HEADLIGHT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(0.1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } }
   if not MODEL then for _, c in ipairs({ { 'LF', 0.8, 1.3 }, { 'RF', -0.8, 1.3 }, { 'LR', 0.8, -1.3 }, { 'RR', -0.8, -1.3 } }) do
     for _, n in ipairs({ 'TYRE_', 'RIM_', 'DISC_' }) do
@@ -80,14 +84,15 @@ local function boot(opt)
     function s:name(i) return list[i or 1][1] end
     function s:at(i) return meshSet({ list[i] }) end
     function s:setVisible(v) for _, n in ipairs(list) do E.vis[n[1]] = v end end
-    function s:getVertices() local b = buffer(#list[1][4]); for i, p in ipairs(list[1][4]) do b.raw[i - 1] = { pos = p } end return b end
+    function s:alterVertices(b) list[1].now = b; E.altered = (E.altered or 0) + 1 end
+    function s:getVertices() local b = buffer(#list[1][4]); for i, p in ipairs(list[1][4]) do b.raw[i - 1] = { pos = vec3(p.x, p.y, p.z) } end return b end
     function s:getIndices() local x, rep = list[1][5], list[1][6] or 1; local b = buffer(#x * rep); for r = 0, rep - 1 do for i, v in ipairs(x) do b.raw[r * #x + i - 1] = v end end return b end
     function s:boundingSphere() return vec3(), 5 end
     function s:materialName() return 'mat' end
     function s:getAttribute() return '106.kn5' end
     function s:getParent()
       local path, pos, k = list[1][2], list[1][3], 1
-      local function up(d) return { size = function() return path[d] and 1 or 0 end, name = function() return path[d] end, getParent = function() return up(d + 1) end,
+      local function up(d) return { size = function() return path[d] and 1 or 0 end, name = function() return path[d] end, isActive = function() return path[d] ~= 'LOD_B' end, getParent = function() return up(d + 1) end,
         getAttribute = function() end, getWorldTransformationRaw = function() return mat4x4.translation(pos) end,
         createMesh = function(_, n, _, v, i) local m = { rest = true, name = n, i = i, tris = i.n / 3, assignMaterialFrom = function() end }; m.dispose = function() m.dead = true end
           E.rests[#E.rests + 1] = m; return m end } end
@@ -128,6 +133,8 @@ local function boot(opt)
     onOnlineWelcome = function(f) E.welcome = f end, onSessionStart = function(f) E.session = f end, onCarJumped = function(_, f) E.jumped = f end, onRelease = function(f) E.release = f end }
   physics = {}
   for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering' }) do physics[n] = call(n) end
+  physics.awakeCar = function() end
+  physics.addForce = function(_, _, _, f) E.push[#E.push + 1] = f.y * 0.003 * (opt.power or 1) end
   physics.setCarBodyDamage = function(_, v) E.calls[#E.calls + 1] = { 'body', v }; for i = 0, 3 do E.car.damage[i] = v[i] end end
   physics.resetCarState = function() E.calls[#E.calls + 1] = { 'reset' }; for i = 0, 3 do E.car.damage[i] = 0; E.car.suspensionDamage[i] = 0 end; E.car.fuel = 5; E.jumped(0) end
   physics.setCarFuel = function(_, f) E.car.fuel = f end
@@ -145,13 +152,24 @@ local function boot(opt)
   script = {}
   dofile('fr_pit_repair.lua')
   local set = opt.cfg or {}
-  E.welcome('', { get = function(_, _, k, d) if set[k] ~= nil then return set[k] end if k == 'LANGUAGE' then return 'PL' end return d end })
+  E.welcome('', { get = function(_, _, k, d) if set[k] ~= nil then return set[k] end if k == 'LANGUAGE' then return 'PL' end if k == 'USE_JACK' and not opt.jack then return 0 end return d end })
 end
 local function run(sec, f)
   local n = math.floor(sec / 0.02 + 0.5)
   for _ = 1, n do
     E.t = E.t + 0.02
     for i = #E.timers, 1, -1 do if E.timers[i][1] <= E.t then table.remove(E.timers, i)[2]() end end
+    -- narożnik auta: 45% masy, sprężyna oddaje siłę na pierwszych 6 cm; impuls działa z opóźnieniem jednej klatki
+    do local imp = table.remove(E.push, 1) or 0; if #E.push > 1 then imp = imp + table.remove(E.push, 1) end
+      local m = 950 * 0.45
+      for _ = 1, 7 do
+        local up = m * 9.81 * math.max(0, 1 - E.lift / 0.06)
+        E.liftV = E.liftV + (up - m * 9.81 - 1500 * E.liftV) / m * 0.02 / 7
+        E.lift = E.lift + E.liftV * 0.02 / 7
+      end
+      E.liftV = E.liftV + imp / m
+      if E.lift < 0 then E.lift, E.liftV = 0, 0 end
+      E.maxLift = math.max(E.maxLift or 0, E.lift) end
     E.text = {}
     script.update(0.02); script.draw3D(); script.drawUI()
     if f and f() then return true end
@@ -188,8 +206,8 @@ local seen = robot(function(v) E.keys.sp = v end)
 check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wyjmij krzywy wahacz'] and seen['Załóż nowy wahacz'] and seen['Dokręć nakrętki'] and seen['Zdejmij część'] and seen['Przykręć nową część'])
 run(3)
 check('pełny reset raz', calls('reset') == 1); check('paliwo oddane', E.car.fuel == 33)
-check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('karoseria widoczna', E.vis.BODY == true)
-check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies == 5 and #E.rests == 1 and E.rests[1].dead; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
+check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('karoseria odtworzona', E.nodes[1].now.raw[0].pos.y == 0.2 and E.vis.BODY == true)
+check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies == 6 and #E.rests == 0; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
 do local km = {}; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' then km[c[3]] = c[4] end end
   check('zużycie opon', km[1] == 0 and km[0] == 10 and km[2] == 12) end
 
@@ -197,7 +215,7 @@ do local km = {}; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' 
 local function key(n, sec) for _ = 1, n do E.keys.sp = true; run(sec); E.keys.sp = nil; run(0.05) end end
 boot(); crash(60, 0.5); park(); key(1, 0.7); run(0.1); key(5, 0.62); key(1, 0.1); run(0.2)
 check('koło znika od razu', E.vis.TYRE_RF == false and E.vis.RIM_RF == false); run(1.2)
-do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.45) < 0.01)
+do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.3) < 0.01)
   check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.i and c.mat) end
 local function find(id) for _, c in ipairs(E.copies) do if c.id:find(id, 1, true) and not c.dead then return c end end end
 local function middle(c) local s = vec3(); for v = 0, c.v.n - 1 do s = s + c.m:transformPoint(c.v.raw[v].pos) end return s * (1 / c.v.n) end
@@ -206,14 +224,29 @@ key(2, 0.82); check('krok wyjęcia', shown('Wyjmij krzywy wahacz')); key(1, 0.1)
 key(1, 0.1); run(1.2); check('nowy w aucie', middle(find('armNew')).y > 0.2 and math.abs(middle(find('armNew')).x + 0.7) < 0.12)
 key(2, 0.82); key(1, 0.1); run(1.2); check('koło wróciło', E.vis.RIM_RF == true and not find('armNew') and find('armOld') ~= nil)
 key(5, 1.15); key(4, 0.62); check('krok zderzaka', shown('Zdejmij część')); key(1, 0.1); run(1.2)
-check('karoseria podmieniona', E.vis.BODY == false and E.vis.HEADLIGHT == nil and #E.rests == 1 and E.rests[1].tris == 80 and find('z0').i.n == 240)
-do local m = find('z0').m:transformPoint(vec3(0, 0.27, 2.2)); check('zderzak leży z boku', m.x < -1.9 and m.y < 0.15) end
-key(1, 0.1); run(1.2); check('zderzak wrócił', E.vis.BODY == true and E.rests[1].dead and not find('z0'))
+do local v = E.nodes[1].now.raw; check('oryginał schowany podwójnie', E.vis.BODY == false and v[0].pos.x == v[1].pos.x and v[4].pos.y == v[0].pos.y and E.nodes[3].now == nil and E.vis.BODY_B == false); check('reszta karoserii i zderzak', find('frpr_body').i.n == 240 and find('frpr_z0').i.n == 240 and find('frpr_body').mat) end
+do local m = find('frpr_z0').m:transformPoint(vec3(0, 0.27, 2.2)); check('zderzak leży z boku', m.x < -1.9 and m.y < 0.15) end
+key(1, 0.1); run(1.2); check('zderzak wrócił', E.nodes[1].now.raw[1].pos.x == 0.8 and E.vis.BODY == true and not find('frpr_z0') and not find('frpr_body'))
 E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('po przerwaniu czysto', not find('armOld'))
 -- zderzak jako osobna część i auto bez możliwości cięcia
 boot(); E.bumper = true; crash(60); park(); key(1, 0.7); key(4, 0.62); key(1, 0.1); run(1); check('osobny zderzak', E.vis.FRONT == false and E.vis.BODY == nil and find('z0') ~= nil)
 boot({ cfg = { CUT_BUMPERS = 0 } }); crash(60); park(); seen = robot(function(v) E.keys.sp = v end); check('bez cięcia: jeden krok', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
 check('nazwy: lakier to nie wnętrze', L.isBodywork({ 'PAINT_BODY' }) and not L.isBodywork({ 'INT_DASH' }) and not L.isBodywork({ 'A', 'HEADLIGHTS' }))
+
+-- 1c. podnośnik: obowiązkowy, podnosi, trzyma, opuszcza; także gdy siła gry działa inaczej niż zakładamy
+for _, power in ipairs({ 1, 4, 0 }) do
+  boot({ jack = true, power = power }); crash(0, 0.5); park(); key(1, 0.7); run(0.1); check('najpierw podnośnik', shown('Wsuń podnośnik'))
+  key(1, 0.1); run(1); check('pompowanie', shown('Pompuj')); local a = E.lift
+  for _ = 1, 3 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
+  check('jeszcze nie koło', shown('Pompuj') and not shown('Odkręć'))
+  for _ = 1, 3 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
+  E.maxLift = 0; run(4.5); check('nakrętki po podniesieniu, siła x' .. power, shown('Odkręć nakrętki'))
+  if power > 0 then check('auto wisi: ' .. E.lift, E.lift > 0.085 and E.lift < 0.115); local lo, hi = 9, 0
+    run(3, function() lo, hi = math.min(lo, E.lift), math.max(hi, E.lift) end); check(string.format('stoi spokojnie: %.4f, szczyt %.3f', hi - lo, E.maxLift), hi - lo < 0.004 and E.maxLift < 0.14) end
+  E.keys.bk = true; run(1); E.keys.bk = nil; check('nie można przerwać na podnośniku', shown('opuść auto'))
+  seen = robot(function(v) E.keys.sp = v end); run(2); check('opuszczone', E.lift < 0.005 and calls('reset') == 1)
+  local left = 0; for _, c in ipairs(E.copies) do if not c.dead then left = left + 1 end end; check('podnośnik zniknął', left == 0)
+end
 
 -- 2. podpowiedzi zmieniają się z urządzeniem
 boot(); crash(60); park(); E.pad.R = true; run(0.05); E.pad.R = nil; run(0.05); check('pad: A', shown('A') and not shown('SPACJA'))
