@@ -9,14 +9,14 @@ Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego bok
 
 ```ini
 [SCRIPT_...]
-SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/v0.2.0/fr_pit_repair.lua"
+SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/fr_pit_repair.lua"
 
 [FR_PIT_REPAIR]
 LANGUAGE = PL
 TEST_MODE = 1
 ```
 
-   Adres zawiera numer wersji. Nową wersję włączasz, zmieniając numer w adresie.
+   Adres z `main` zawsze wczytuje najnowszą wersję (po zmianie może to potrwać kilka minut). Na wyścig wpisz zamiast `main` identyfikator zapisu (commit), wtedy skrypt się nie zmieni.
 
 3. Ustaw na serwerze uszkodzenia (Damage) powyżej 0%.
 4. Na prawdziwy wyścig ustaw `TEST_MODE = 0`.
