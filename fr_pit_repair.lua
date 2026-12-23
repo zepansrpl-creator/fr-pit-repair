@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.2.0'
+local VERSION = '0.3.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -28,6 +28,9 @@ L.DEFAULTS = {
   WHEEL_LOSS_M = 1500,     -- po ilu metrach odpada
   FRONT_PART = '?FRONT_BUMPER?, ?BUMPER_FRONT?, ?BUMPER_F, ?BUMPER_F_?', -- nazwy części w modelu auta
   REAR_PART = '?REAR_BUMPER?, ?BUMPER_REAR?, ?BUMPER_R, ?BUMPER_R_?',
+  CUT_BUMPERS = 1,         -- 1 = gdy zderzak jest wtopiony w karoserię, skrypt wycina go z modelu
+  FRONT_CUT_M = 0.5,       -- wysokość cięcia przedniego zderzaka (metry od ziemi)
+  REAR_CUT_M = 0.6,        -- to samo dla tylnego
   TEST_MODE = 0,           -- 1 = przyciski symulacji kraksy w panelu
 }
 
@@ -49,7 +52,7 @@ end
 L.TEXT = {
   PL = {
     title = 'Naprawa auta', prompt = 'Auto jest uszkodzone', promptAct = 'Przytrzymaj {K}, żeby zacząć naprawę',
-    nutsOff = 'Odkręć nakrętki', wheelOff = 'Zdejmij koło', armOff = 'Odkręć wahacz', armSwap = 'Wymień wahacz',
+    nutsOff = 'Odkręć nakrętki', wheelOff = 'Zdejmij koło', armOff = 'Odkręć wahacz', armOut = 'Wyjmij krzywy wahacz', armIn = 'Załóż nowy wahacz',
     armOn = 'Dokręć wahacz', wheelOn = 'Załóż koło', nutsOn = 'Dokręć nakrętki',
     boltsOff = 'Odkręć uszkodzoną część', partOff = 'Zdejmij część', partOn = 'Załóż nową część', panel = 'Wymień uszkodzoną część', boltsOn = 'Przykręć nową część',
     engine = 'Napraw silnik', tape = 'Oklej taśmą', tapeHint = '{K}: oklej taśmą (szybciej, ale mniejszy docisk)',
@@ -68,7 +71,7 @@ L.TEXT = {
   },
   EN = {
     title = 'Car repair', prompt = 'Your car is damaged', promptAct = 'Hold {K} to start the repair',
-    nutsOff = 'Undo the wheel nuts', wheelOff = 'Take the wheel off', armOff = 'Undo the suspension arm', armSwap = 'Replace the arm',
+    nutsOff = 'Undo the wheel nuts', wheelOff = 'Take the wheel off', armOff = 'Undo the suspension arm', armOut = 'Take the bent arm out', armIn = 'Fit the new arm',
     armOn = 'Tighten the arm', wheelOn = 'Fit the wheel', nutsOn = 'Tighten the wheel nuts',
     boltsOff = 'Undo the damaged part', partOff = 'Take the part off', partOn = 'Fit the new part', panel = 'Replace the damaged part', boltsOn = 'Bolt the new part on',
     engine = 'Repair the engine', tape = 'Tape it up', tapeHint = '{K}: tape it up (faster, but less downforce)',
@@ -114,7 +117,8 @@ function L.buildSteps(D, cfg, blown, hasPart)
     end
     if D.susp[i] >= cfg.SUSP_MIN then
       add('armOff', 'wheel', i, 'hold', 2, 0.8)
-      add('armSwap', 'wheel', i, 'hold', 1, 2)
+      add('armOut', 'wheel', i, 'tap', 1)
+      add('armIn', 'wheel', i, 'tap', 1)
       add('armOn', 'wheel', i, 'hold', 2, 0.8)
     end
     add('wheelOn', 'wheel', i, 'tap', 1)
@@ -150,6 +154,44 @@ function L.split(text)
 end
 
 function L.fmtTime(t) return string.format('%d:%02d', math.floor(t / 60), math.floor(t % 60)) end
+
+-- Czy siatka o takiej ścieżce nazw to nadwozie (a nie wnętrze, szyby, lampy ani koła)
+function L.isBodywork(path)
+  for _, n in ipairs(path) do
+    if n:find('^INT_') then return false end
+    for _, w in ipairs({ 'WHEEL', 'SUSP', 'STEER', 'COCKPIT', 'DRIVER', 'INTERIOR', 'SEAT', 'LIGHT', 'BULB', 'BLINK',
+      'REFLECT', 'GLASS', 'CRYST', 'WIPER', 'MIRROR', 'FRPR_' }) do
+      if n:find(w, 1, true) then return false end
+    end
+  end
+  return true
+end
+
+function L.tubes(paths, radius) -- rurki o 8 bokach wzdłuż łamanych; zwraca wierzchołki i indeksy
+  local verts, inds, sides = {}, {}, 8
+  for _, path in ipairs(paths) do
+    for i, p in ipairs(path) do
+      local a, b = path[math.max(1, i - 1)], path[math.min(#path, i + 1)]
+      local dir = (b - a):normalize()
+      local side = vec3(-dir.z, 0, dir.x):normalize()
+      local up = vec3(side.y * dir.z - side.z * dir.y, side.z * dir.x - side.x * dir.z, side.x * dir.y - side.y * dir.x)
+      local first = #verts
+      for q = 0, sides - 1 do
+        local n = side * math.cos(q / sides * 2 * math.pi) + up * math.sin(q / sides * 2 * math.pi)
+        verts[#verts + 1] = { p = p + n * radius, n = n }
+      end
+      if i > 1 then
+        for q = 0, sides - 1 do
+          local q2 = (q + 1) % sides
+          local v1, v2, v3, v4 = first - sides + q, first - sides + q2, first + q, first + q2
+          -- obie strony, żeby rurka była widoczna niezależnie od kierunku ścianek
+          for _, x in ipairs({ v1, v2, v3, v2, v4, v3, v1, v3, v2, v2, v3, v4 }) do inds[#inds + 1] = x end
+        end
+      end
+    end
+  end
+  return verts, inds
+end
 
 if FRPR_TEST then return L end
 
@@ -287,7 +329,8 @@ end
 local WHEEL_NODES = { [0] = 'WHEEL_LF', 'WHEEL_RF', 'WHEEL_LR', 'WHEEL_RR' }
 local parts = {}  -- siatki 3D każdej części: { all = { ref... }, main = { ref... } }
 local hidden = {}
-local loose = {}  -- zdjęte koła: kopie leżące obok auta
+local loose = {}  -- zdjęte części: kopie leżące obok auta
+local cuts = {}   -- zderzaki wycięte z karoserii
 
 -- To zostaje na aucie po zdjęciu koła
 local function staysOn(name)
@@ -338,6 +381,14 @@ end
 
 local function setPart(id, visible)
   for _, ref in ipairs(getPart(id).all) do ref:setVisible(visible) end
+  local c = cuts[id]
+  if c and c.rest then
+    for _, m in ipairs(c.meshes) do m.ref:setVisible(visible) end
+    if visible then
+      for _, m in ipairs(c.rest) do m:dispose() end
+      cuts[id] = nil
+    end
+  end
   hidden[id] = not visible or nil
 end
 
@@ -362,8 +413,8 @@ local function makeTargets(st)
         add(p + vec3(out, math.cos(a) * r, math.sin(a) * r))
       end
     elseif st.id == 'armOff' or st.id == 'armOn' then
-      add(p + vec3(s * 0.02, -0.1, 0.16)); add(p + vec3(s * 0.02, -0.1, -0.16))
-    elseif st.id == 'armSwap' then add(p + vec3(s * 0.02, -0.08, 0))
+      add(p + vec3(-s * 0.23, -0.1, 0.17)); add(p + vec3(-s * 0.23, -0.1, -0.17))
+    elseif st.id == 'armOut' or st.id == 'armIn' then add(p + vec3(-s * 0.02, -0.1, 0))
     else add(p + vec3(out, 0, 0)) end
   elseif st.at == 'zone' then
     local c, d = my.aabbCenter, my.aabbSize
@@ -394,6 +445,7 @@ local function eyeLocal(st)
   elseif st.at == 'zone' and st.idx < 2 then
     local k = st.idx == 0 and 1 or -1
     local z = c.z + k * d.z / 2
+    if st.id == 'partOff' or st.id == 'partOn' then return vec3(0.7, c.y + 1, z + k * 3), vec3(-0.75, c.y - 0.1, z) end
     return vec3(0.35, c.y + 0.75, z + k * 1.7), vec3(0, c.y, z)
   elseif st.at == 'zone' then
     local _, left = wheelLocal(0)
@@ -412,47 +464,146 @@ local function groundY()
   return y
 end
 
--- Kopia zdjętego koła: zjeżdża z piasty i kładzie się na ziemi za kołem, a przy zakładaniu wraca
-local function dropLoose(i)
-  local w = loose[i]
-  loose[i] = nil
+-- Zderzak wtopiony w karoserię: dzielimy trójkąty siatek na zderzak i resztę auta ---------------
+
+local function upperPath(ref)
+  local t = { ref:name():upper() }
+  local n = ref:getParent()
+  for _ = 1, 12 do
+    if n:size() == 0 then break end
+    local name = n:name():upper()
+    if name == 'BODYTR' then break end
+    t[#t + 1] = name
+    n = n:getParent()
+  end
+  return t
+end
+
+-- Plik modelu, z którego pochodzi siatka: tniemy tylko najdokładniejszy (pierwszy) model auta
+local function modelOf(ref)
+  for _ = 1, 14 do
+    if ref:size() == 0 then return nil end
+    local f = ref:getAttribute('$KN5')
+    if f then return f end
+    ref = ref:getParent()
+  end
+end
+
+local function getCut(id)
+  if cuts[id] ~= nil then return cuts[id] or nil end
+  cuts[id] = false
+  if cfg.CUT_BUMPERS == 0 or (id ~= 'z0' and id ~= 'z1') then return nil end
+  local ok, err = pcall(function()
+    local k = id == 'z0' and 1 or -1
+    local w = my.wheels[id == 'z0' and 0 or 2]
+    local rad = w.tyreRadius and w.tyreRadius > 0.1 and w.tyreRadius or 0.32
+    local zCut = k * my.worldToLocal:transformPoint(w.position).z + rad + 0.03
+    local yCut = id == 'z0' and cfg.FRONT_CUT_M or cfg.REAR_CUT_M
+    local c = { meshes = {}, minY = 9 }
+    local total, model = 0, nil
+    local all = ac.findNodes('carRoot:0'):findMeshes('?')
+    for m = 1, all:size() do
+      local ref = all:at(m)
+      local file = modelOf(ref)
+      model = model or file
+      if file == model and L.isBodywork(upperPath(ref)) then
+        local world0 = ref:getParent():getWorldTransformationRaw():clone()
+        local function toCar(p) return my.worldToLocal:transformPoint(world0:transformPoint(p)) end
+        local centre, size = ref:boundingSphere()
+        local far = centre and toCar(centre).z * k + size < zCut
+        local verts, inds = nil, nil
+        if not far then verts, inds = ref:getVertices(), ref:getIndices() end
+        if verts and inds and verts:size() > 0 then
+          local o = toCar(vec3(0, 0, 0))
+          local ex, ey, ez = toCar(vec3(1, 0, 0)) - o, toCar(vec3(0, 1, 0)) - o, toCar(vec3(0, 0, 1)) - o
+          local ys, zs, raw = {}, {}, verts.raw
+          for v = 0, verts:size() - 1 do
+            local p = raw[v].pos
+            ys[v] = o.y + ex.y * p.x + ey.y * p.y + ez.y * p.z
+            zs[v] = (o.z + ex.z * p.x + ey.z * p.y + ez.z * p.z) * k
+          end
+          local piece, rest, ir = {}, {}, inds.raw
+          for t = 0, inds:size() - 3, 3 do
+            local i1, i2, i3 = ir[t], ir[t + 1], ir[t + 2]
+            local y = (ys[i1] + ys[i2] + ys[i3]) / 3
+            local to = rest
+            if (zs[i1] + zs[i2] + zs[i3]) / 3 > zCut and y < yCut then
+              to = piece
+              if y < c.minY and y > -0.2 then c.minY = y end
+            end
+            local n = #to
+            to[n + 1], to[n + 2], to[n + 3] = i1, i2, i3
+          end
+          if #piece > 0 then
+            total = total + #piece / 3
+            c.meshes[#c.meshes + 1] = { ref = ref, piece = piece, others = rest, name = ref:name() }
+          end
+        end
+      end
+    end
+    local names = {}
+    for i, m in ipairs(c.meshes) do names[i] = m.name end
+    log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes ' .. table.concat(names, ', '))
+    if total >= 60 then cuts[id] = c end
+  end)
+  if not ok then log('cut failed: ' .. tostring(err)) end
+  return cuts[id] or nil
+end
+
+local function indexBuffer(list)
+  local b = ac.IndicesBuffer(#list)
+  for i = 1, #list do b.raw[i - 1] = list[i] end
+  return b
+end
+
+-- Ruch zdjętych części ------------------------------------------------------------------------
+
+local function dropLoose(id)
+  local w = loose[id]
+  loose[id] = nil
   if w then for _, n in ipairs(w.nodes) do n.node:dispose() end end
 end
 
-local function wheelMatrix(w, t)
+local function pieceMatrix(w, t)
   local function ease(x) x = math.max(0, math.min(1, x)); return x * x * (3 - 2 * x) end
   local a, b = ease(t / 0.35), ease((t - 0.3) / 0.7)
-  local pos = w.hub + w.out * (0.4 * a) + (w.rest - w.hub - w.out * 0.4) * b
+  local pos = w.hub + w.out * (w.pull * a) + (w.rest - w.hub - w.out * w.pull) * b
   pos.y = pos.y + math.sin(b * math.pi) * 0.12
   return mat4x4.translation(w.hub * -1):mul(mat4x4.rotation(w.angle * b, w.axis)):mul(mat4x4.translation(pos))
 end
 
 local function moveLoose(w)
-  local m = wheelMatrix(w, w.t)
+  local m = pieceMatrix(w, w.t)
   for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(n.base:mul(m)) end
 end
+
+-- Dokłada siatkę do zdjętej części; base to jej położenie, gdy część jest jeszcze na aucie
+local function addMesh(w, id, base, material, verts, inds)
+  local k = #w.nodes + 1
+  local node = ac.findNodes('dynamicRoot:yes'):createNode('frpr_' .. id .. '_' .. k, false)
+  w.nodes[k] = { node = node, base = base }
+  local copy = node:createMesh('frpr_mesh_' .. id .. '_' .. k, material:materialName(), verts, inds, false, false)
+  if copy then copy:assignMaterialFrom(material) end
+  return copy
+end
+
+local function carDir(x, y, z) return my.bodyTransform:transformVector(vec3(x, y, z)):normalize() end
 
 local function takeWheelOff(i)
   dropLoose(i)
   local ok, err = pcall(function()
     local _, s, width = wheelLocal(i)
-    local out = my.bodyTransform:transformVector(vec3(s, 0, 0)):normalize()
-    local fwd = my.bodyTransform:transformVector(vec3(0, 0, 1)):normalize()
+    local out, fwd = carDir(s, 0, 0), carDir(0, 0, 1)
     local hub = my.wheels[i].position:clone()
     local rest = hub + out * 0.75 - fwd * 0.85
     rest.y = my.wheels[i].contactPoint.y + width / 2 + 0.01
-    local w = { nodes = {}, hub = hub, out = out, rest = rest, axis = fwd, angle = math.pi / 2, t = 0, dir = 1 }
+    local w = { nodes = {}, hub = hub, out = out, pull = 0.4, rest = rest, axis = fwd, angle = math.pi / 2, t = 0, dir = 1 }
     if mat4x4.rotation(w.angle, w.axis):transformVector(out).y < 0 then w.angle = -w.angle end -- felgą do góry
+    w.onBack = function() dropLoose(i); dropLoose('armNew'); setPart(i, true) end
     loose[i] = w
-    local root = ac.findNodes('dynamicRoot:yes')
-    for k, ref in ipairs(getPart(i).main) do
+    for _, ref in ipairs(getPart(i).main) do
       local verts, inds = ref:getVertices(), ref:getIndices()
-      if verts and inds then
-        local node = root:createNode('frpr_wheel_' .. i .. '_' .. k, false)
-        w.nodes[#w.nodes + 1] = { node = node, base = ref:getParent():getWorldTransformationRaw():clone() }
-        local copy = node:createMesh('frpr_mesh_' .. i .. '_' .. k, ref:materialName(), verts, inds, false, false)
-        if copy then copy:assignMaterialFrom(ref) end
-      end
+      if verts and inds then addMesh(w, i, ref:getParent():getWorldTransformationRaw():clone(), ref, verts, inds) end
     end
     moveLoose(w)
   end)
@@ -462,16 +613,93 @@ end
 
 local function putWheelOn(i)
   local w = loose[i]
-  if w and #w.nodes > 0 then w.dir = -1 else dropLoose(i); setPart(i, true) end
+  if w and #w.nodes > 0 then w.dir = -1 else dropLoose(i); dropLoose('armNew'); setPart(i, true) end
+end
+
+local function takeBumperOff(z)
+  local id = 'z' .. z
+  dropLoose(id)
+  local cut = #getPart(id).all == 0 and getCut(id) or nil
+  local ok, err = pcall(function()
+    local k = z == 0 and 1 or -1
+    local c, d = my.aabbCenter, my.aabbSize
+    local hub = my.bodyTransform:transformPoint(vec3(0, 0.35, c.z + k * d.z / 2))
+    local low = cut and cut.minY or 0.12
+    local rest = hub + carDir(0, 0, k) * 0.35 - carDir(1, 0, 0) * (d.x / 2 + 1.15)
+    rest.y = hub.y - (my.bodyTransform:transformPoint(vec3(0, low, c.z + k * d.z / 2)).y - groundY()) + 0.01
+    local w = { nodes = {}, hub = hub, out = carDir(0, 0, k), pull = 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
+    w.onBack = function() dropLoose(id); setPart(id, true) end
+    loose[id] = w
+    if cut then
+      cut.rest = {}
+      for _, m in ipairs(cut.meshes) do
+        local parent = m.ref:getParent()
+        addMesh(w, id, parent:getWorldTransformationRaw():clone(), m.ref, m.ref:getVertices(), indexBuffer(m.piece))
+        if #m.others > 0 then
+          local body = parent:createMesh('frpr_rest_' .. m.name, m.ref:materialName(), m.ref:getVertices(), indexBuffer(m.others), false, false)
+          if body then body:assignMaterialFrom(m.ref); cut.rest[#cut.rest + 1] = body end
+        end
+      end
+    else
+      for _, ref in ipairs(getPart(id).all) do
+        local verts, inds = ref:getVertices(), ref:getIndices()
+        if verts and inds then addMesh(w, id, ref:getParent():getWorldTransformationRaw():clone(), ref, verts, inds) end
+      end
+    end
+    moveLoose(w)
+  end)
+  if not ok then log('bumper copy failed: ' .. tostring(err)); dropLoose(id); setPart(id, true); return end
+  setPart(id, false)
+end
+
+local function putBumperOn(z)
+  local w = loose['z' .. z]
+  if w then w.dir = -1 else setPart('z' .. z, true) end
+end
+
+-- Większość modeli nie ma osobnego wahacza, więc skrypt tworzy własny: krzywy i nowy ------------
+
+local function makeArms(i)
+  dropLoose('armOld'); dropLoose('armNew')
+  local material = getPart(i).main[1]
+  if not material then return end
+  local ok, err = pcall(function()
+    local p, s = wheelLocal(i)
+    local joint = p + vec3(-s * 0.02, -0.1, 0)
+    local mount = { p + vec3(-s * 0.26, -0.1, 0.17), p + vec3(-s * 0.26, -0.1, -0.17) }
+    local mid = { (joint + mount[1]) * 0.5, (joint + mount[2]) * 0.5 }
+    local out, fwd = carDir(s, 0, 0), carDir(0, 0, 1)
+    local hub = world(joint)
+    local function build(id, paths, color, along, t)
+      local list, idx = L.tubes(paths, 0.017)
+      local verts = ac.VertexBuffer(#list)
+      for v, x in ipairs(list) do
+        local q = verts.raw[v - 1]
+        q.pos, q.normal, q.uv = x.p, x.n, vec2(0.5, 0.5)
+      end
+      local rest = hub + out * 0.4 + fwd * along
+      rest.y = groundY() + 0.03
+      local w = { nodes = {}, hub = hub, out = out, pull = 0.25, rest = rest, axis = vec3(0, 1, 0), angle = 0.5, t = t, dir = t > 0 and 1 or 0 }
+      loose[id] = w
+      local copy = addMesh(w, id, my.bodyTransform:clone(), material, verts, indexBuffer(idx))
+      if copy then copy:ensureUniqueMaterials():setMaterialTexture('txDiffuse', color) end
+      moveLoose(w)
+    end
+    build('armOld', { { mount[1], mid[1] + vec3(0, 0.08, 0.05), joint }, { mount[2], mid[2] + vec3(s * 0.04, -0.06, 0.06), joint } }, rgbm(0.28, 0.16, 0.1, 1), 0.5, 0)
+    build('armNew', { { mount[1], mid[1], joint }, { mount[2], mid[2], joint }, { mid[1], mid[2] } }, rgbm(0.75, 0.77, 0.8, 1), -0.2, 1)
+  end)
+  if not ok then log('arm failed: ' .. tostring(err)); dropLoose('armOld'); dropLoose('armNew') end
 end
 
 local function updateLoose(dt)
-  for i = 0, 3 do
-    local w = loose[i]
-    if w and (w.dir > 0 and w.t < 1 or w.dir < 0) then
+  for id, w in pairs(loose) do
+    if w.dir > 0 and w.t < 1 or w.dir < 0 then
       w.t = math.max(0, math.min(1, w.t + w.dir * dt / 0.9))
       moveLoose(w)
-      if w.dir < 0 and w.t <= 0 then dropLoose(i); setPart(i, true) end
+      if w.dir < 0 and w.t <= 0 then
+        w.dir = 0
+        if w.onBack then w.onBack(id); break end -- lista się zmieniła, reszta w następnej klatce
+      end
     end
   end
 end
@@ -565,6 +793,7 @@ local function enterStep(i)
   R.i, R.step = i, R.steps[i]
   R.targets = makeTargets(R.step)
   R.sel, R.needRelease, R.started = 1, true, false
+  if R.step.id == 'armOff' then makeArms(R.step.idx) end
 end
 
 local function releaseHands()
@@ -578,7 +807,9 @@ local function stopRepair(apply)
   R = nil
   dismissed = true
   I.hover = nil
-  for i = 0, 3 do dropLoose(i) end
+  local ids = {}
+  for id in pairs(loose) do ids[#ids + 1] = id end
+  for _, id in ipairs(ids) do dropLoose(id) end
   for id in pairs(hidden) do
     if not (type(id) == 'number' and D.lost[id]) then setPart(id, true) end
   end
@@ -593,7 +824,7 @@ local function stopRepair(apply)
 end
 
 local function startRepair()
-  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 end)
+  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 or getCut('z' .. z) ~= nil end)
   if #steps == 0 then return end
   R = { steps = steps, t0 = now, fix = { newTyre = {} }, quit = 0 }
   note = nil
@@ -609,8 +840,10 @@ local function finishStep()
     for _, t in ipairs(R.targets) do if t.bad then bad = bad + 1 end end
     risk[st.idx], D.susp[st.idx], R.fix.full = bad, 0, true
     physics.setGripDecrease(0, st.idx, 0)
-  elseif st.id == 'partOff' then setPart('z' .. st.idx, false)
-  elseif st.id == 'partOn' then setPart('z' .. st.idx, true)
+  elseif st.id == 'armOut' then if loose.armOld then loose.armOld.dir = 1 end
+  elseif st.id == 'armIn' then if loose.armNew then loose.armNew.dir = -1 end
+  elseif st.id == 'partOff' then takeBumperOff(st.idx)
+  elseif st.id == 'partOn' then putBumperOn(st.idx)
   elseif st.id == 'boltsOn' then D.body[st.idx], R.fix.body = 0, true
   elseif st.id == 'engine' then D.engine, R.fix.engine = 1000, true end
   if R.i >= #R.steps then stopRepair(true) else enterStep(R.i + 1) end
@@ -1028,7 +1261,7 @@ end
 ac.onOnlineWelcome(function(_, config)
   cfg = L.readConfig(function(k, d) return config:get('FR_PIT_REPAIR', k, d) end)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
-  parts = {}
+  parts, cuts = {}, {}
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
 end)
 

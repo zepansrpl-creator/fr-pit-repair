@@ -1,4 +1,4 @@
-# FR Pit Repair 0.2.0 (wersja testowa)
+# FR Pit Repair 0.3.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -51,17 +51,22 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | `WHEEL_LOSS` | `1` | `1` = źle dokręcone koło może odpaść |
 | `WHEEL_LOSS_M` | `1500` | po ilu metrach |
 | `FRONT_PART`, `REAR_PART` | lista nazw | nazwy zderzaków w modelu auta |
+| `CUT_BUMPERS` | `1` | `1` = zderzak wtopiony w karoserię jest wycinany z modelu |
+| `FRONT_CUT_M` | `0.5` | wysokość cięcia przodu w metrach od ziemi (zmień, gdy tnie za wysoko lub za nisko) |
+| `REAR_CUT_M` | `0.6` | to samo dla tyłu |
 | `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne w panelu sterowania |
 
 ## Lista do sprawdzenia w grze
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.2.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.3.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Zdjęte koło kładzie się obok auta, a przy zakładaniu wraca na piastę.
 - [ ] Tarcza hamulcowa i zawieszenie zostają na aucie.
+- [ ] Krzywy wahacz zjeżdża na ziemię, a nowy wchodzi na jego miejsce.
+- [ ] Zderzak odjeżdża na bok i wraca, a lakier na nim i na aucie wygląda normalnie.
 - [ ] Po naprawie paliwo i zużycie pozostałych opon są takie jak przed nią.
 - [ ] Prawdziwa kraksa: zawieszenie jest naprawione, auto jedzie prosto.
 - [ ] Zwykły pit stop (paliwo, opony) nie naprawia nadwozia.
@@ -73,13 +78,15 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 ## Znane ograniczenia
 
 - Auto nie unosi się na lewarku.
-- Zderzak da się zdjąć tylko w autach, w których jest osobną częścią o rozpoznanej nazwie. W pozostałych (np. Peugeot 106 Copa) jest jeden krok „Wymień uszkodzoną część”.
+- Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
+- Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
 - Inni kierowcy nie widzą zdejmowanych części.
 - CSP nie ma osobnej naprawy zawieszenia, więc skrypt resetuje stan auta, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
 - Opis CSP mówi, że położenie dłoni w VR jest dokładne tylko na sprzęcie Oculus. Na innych goglach wybieraj śruby wzrokiem.
 
 ## Zmiany
 
+- **0.3.0**: przedni i tylny zderzak odjeżdżają na bok (także wtopione w karoserię); krzywy wahacz wychodzi, a nowy wchodzi na jego miejsce.
 - **0.2.0**: zdjęte koło naprawdę schodzi z auta i leży obok (wcześniej zostawało na miejscu); osobny krok dla aut ze zderzakiem wtopionym w karoserię; w logu nazwy znalezionych części.
 - **0.1.0**: pierwsza wersja testowa.
 

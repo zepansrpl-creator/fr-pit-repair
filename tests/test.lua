@@ -64,31 +64,59 @@ local function boot(opt)
     windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
     { active = true, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } } } }
-  -- model auta jak w Peugeocie 106: ukrywanie węzła nic nie daje, liczą się siatki; tarcza jest w węźle koła
+  -- model auta jak w Peugeocie 106: ukrywanie węzła nic nie daje, liczą się siatki; zderzak jest częścią karoserii
   E.copies = {}
-  local TREE = { WHEEL_LF = { 'TYRE_LF', 'RIM_LF' }, WHEEL_RF = { 'TYRE_RF', 'RIM_RF', 'DISC_RF' }, WHEEL_LR = {}, WHEEL_RR = {} }
-  local function set(names, isMesh)
+  E.nodes = MODEL or {
+    { 'BODY', {}, vec3(), { vec3(-0.8, 0.2, 2.2), vec3(0.8, 0.2, 2.2), vec3(0, 0.4, 2.3), vec3(-0.8, 0.8, 2), vec3(0.8, 0.8, 2), vec3(0, 1, 1) }, { 0, 1, 2, 3, 4, 5 }, 80 },
+    { 'HEADLIGHT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(0.1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } }
+  if not MODEL then for _, c in ipairs({ { 'LF', 0.8, 1.3 }, { 'RF', -0.8, 1.3 }, { 'LR', 0.8, -1.3 }, { 'RR', -0.8, -1.3 } }) do
+    for _, n in ipairs({ 'TYRE_', 'RIM_', 'DISC_' }) do
+      E.nodes[#E.nodes + 1] = { n .. c[1], { 'WHEEL_' .. c[1], 'SUSP_' .. c[1] }, vec3(c[2], 0.33, c[3]), { vec3(0, 0.3, 0), vec3(0, -0.3, 0), vec3(0, 0, 0.3) }, { 0, 1, 2 }, 1 }
+    end end end
+  local function buffer(n) local b = { raw = {}, n = n }; function b:size() return self.n end; return b end
+  local function meshSet(list)
     local s = {}
-    function s:size() return #names end
-    function s:name(i) return names[i or 1] end
-    function s:at(i) return set({ names[i] }, isMesh) end
-    function s:setVisible(v) if isMesh then for _, n in ipairs(names) do E.vis[n] = v end end end
-    function s:getVertices() return {} end
-    function s:getIndices() return {} end
+    function s:size() return #list end
+    function s:name(i) return list[i or 1][1] end
+    function s:at(i) return meshSet({ list[i] }) end
+    function s:setVisible(v) for _, n in ipairs(list) do E.vis[n[1]] = v end end
+    function s:getVertices() local b = buffer(#list[1][4]); for i, p in ipairs(list[1][4]) do b.raw[i - 1] = { pos = p } end return b end
+    function s:getIndices() local x, rep = list[1][5], list[1][6] or 1; local b = buffer(#x * rep); for r = 0, rep - 1 do for i, v in ipairs(x) do b.raw[r * #x + i - 1] = v end end return b end
+    function s:boundingSphere() return vec3(), 5 end
     function s:materialName() return 'mat' end
-    function s:getParent() return { getWorldTransformationRaw = function() return mat4x4.translation(vec3(-0.8, 0.33, 1.3)) end } end
-    function s:findMeshes(f)
-      local r = {}
-      for _, n in ipairs(names) do if n == 'ROOT' then if f:find('FRONT') and not E.noBumper then r[1] = 'FRONT' end else for _, m in ipairs(TREE[n] or {}) do r[#r + 1] = m end end end
-      return set(r, true)
+    function s:getAttribute() return '106.kn5' end
+    function s:getParent()
+      local path, pos, k = list[1][2], list[1][3], 1
+      local function up(d) return { size = function() return path[d] and 1 or 0 end, name = function() return path[d] end, getParent = function() return up(d + 1) end,
+        getAttribute = function() end, getWorldTransformationRaw = function() return mat4x4.translation(pos) end,
+        createMesh = function(_, n, _, v, i) local m = { rest = true, name = n, i = i, tris = i.n / 3, assignMaterialFrom = function() end }; m.dispose = function() m.dead = true end
+          E.rests[#E.rests + 1] = m; return m end } end
+      return up(1)
     end
-    function s:findNodes(f) return set(TREE[f] and { f } or {}, false) end
-    function s:createNode() local n = { m = mat() }; E.copies[#E.copies + 1] = n
-      function n:getTransformationRaw() return n.m end; function n:dispose() n.dead = true end
-      function n:createMesh() n.mesh = true; return { assignMaterialFrom = function() n.mat = true end } end; return n end
     return s
   end
-  local function ref() return set({ 'ROOT' }, false) end
+  E.rests = {}
+  local function nodeSet(f) -- f: nazwa węzła albo ROOT
+    local s = {}
+    function s:size() if f == 'ROOT' then return 1 end; for _, n in ipairs(E.nodes) do for _, p in ipairs(n[2]) do if p == f then return 1 end end end return 0 end
+    function s:at() return s end
+    function s:findNodes(x) return nodeSet(x) end
+    function s:findMeshes(x)
+      local r = {}
+      for _, n in ipairs(E.nodes) do
+        if f == 'ROOT' then if x == '?' then r[#r + 1] = n end
+        else for _, p in ipairs(n[2]) do if p == f then r[#r + 1] = n end end end
+      end
+      if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 } } end
+      return meshSet(r)
+    end
+    function s:createNode(id) local n = { id = id, m = mat() }; E.copies[#E.copies + 1] = n
+      function n:getTransformationRaw() return n.m end; function n:dispose() n.dead = true end
+      function n:createMesh(_, _, v, i) n.v, n.i = v, i; local c = {}
+        function c:assignMaterialFrom() n.mat = true end; function c:ensureUniqueMaterials() return c end; function c:setMaterialTexture(_, col) n.color = col end; return c end; return n end
+    return s
+  end
+  local function ref() return nodeSet('ROOT') end
   ac = { getSim = function() return E.sim end, getCar = function() return E.car end, storage = function(d) return d end, log = function() end,
     ControlButton = function(id) local b = {}; E.btn[id:match('/(.*)')] = b
       function b:configured() return b.name ~= nil end; function b:down() return b.on or false end; function b:boundTo() return b.name end
@@ -103,6 +131,8 @@ local function boot(opt)
   physics.setCarBodyDamage = function(_, v) E.calls[#E.calls + 1] = { 'body', v }; for i = 0, 3 do E.car.damage[i] = v[i] end end
   physics.resetCarState = function() E.calls[#E.calls + 1] = { 'reset' }; for i = 0, 3 do E.car.damage[i] = 0; E.car.suspensionDamage[i] = 0 end; E.car.fuel = 5; E.jumped(0) end
   physics.setCarFuel = function(_, f) E.car.fuel = f end
+  ac.IndicesBuffer = function(n) return buffer(n) end
+  ac.VertexBuffer = function(n) local b = buffer(n); for i = 0, n - 1 do b.raw[i] = {} end return b end
   setTimeout = function(f, d) E.timers[#E.timers + 1] = { E.t + d, f } end
   render = { BlendMode = {}, DepthMode = {}, CullMode = {}, setBlendMode = function() end, setDepthMode = function() end, setCullMode = function() end,
     circle = function() end, shaderedQuad = function(q) assert(q.textures.txPanel); E.quads = E.quads + 1 end,
@@ -137,7 +167,7 @@ local function robot(set, nm)
   local on, seen = false, {}
   run(120, function()
     local s = table.concat(E.text, '|')
-    for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wymień wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
+    for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wyjmij krzywy wahacz', 'Załóż nowy wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
     if s:find('Puść ', 1, true) then on = false
     elseif s:find('PUŚĆ', 1, true) then on = false
     elseif nm and s:find('puść na zielonym', 1, true) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
@@ -155,23 +185,35 @@ crash(60, 0.5); check('komunikat po kraksie', shown('Zjedź do boksu') and shown
 check('na torze bez panelu', not shown('Przytrzymaj'))
 park(); check('pytanie w boksie z klawiszem', shown('Przytrzymaj') and shown('SPACJA'))
 local seen = robot(function(v) E.keys.sp = v end)
-check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wymień wahacz'] and seen['Dokręć nakrętki'] and seen['Zdejmij część'] and seen['Przykręć nową część'])
+check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wyjmij krzywy wahacz'] and seen['Załóż nowy wahacz'] and seen['Dokręć nakrętki'] and seen['Zdejmij część'] and seen['Przykręć nową część'])
 run(3)
 check('pełny reset raz', calls('reset') == 1); check('paliwo oddane', E.car.fuel == 33)
-check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('zderzak widoczny', E.vis.FRONT == true)
-check('tarcza zostaje', E.vis.DISC_RF == nil); check('kopie usunięte', #E.copies == 2 and E.copies[1].dead and E.copies[2].dead); check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
+check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('karoseria widoczna', E.vis.BODY == true)
+check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies == 5 and #E.rests == 1 and E.rests[1].dead; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
 do local km = {}; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' then km[c[3]] = c[4] end end
   check('zużycie opon', km[1] == 0 and km[0] == 10 and km[2] == 12) end
 
--- 1b. zdjęte koło leży obok, felgą do góry; zderzak wtopiony w karoserię
-boot(); E.noBumper = true; crash(60, 0.5); park(); E.keys.sp = true; run(0.7); E.keys.sp = nil; run(0.1)
-for _ = 1, 5 do E.keys.sp = true; run(0.62); E.keys.sp = nil; run(0.05) end
-E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.2)
+-- 1b. zdjęte części leżą obok
+local function key(n, sec) for _ = 1, n do E.keys.sp = true; run(sec); E.keys.sp = nil; run(0.05) end end
+boot(); crash(60, 0.5); park(); key(1, 0.7); run(0.1); key(5, 0.62); key(1, 0.1); run(0.2)
 check('koło znika od razu', E.vis.TYRE_RF == false and E.vis.RIM_RF == false); run(1.2)
 do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.45) < 0.01)
-  check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.mesh and c.mat) end
-seen = robot(function(v) E.keys.sp = v end); check('zderzak bez osobnej części', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
-check('koło wróciło', E.vis.RIM_RF == true)
+  check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.i and c.mat) end
+local function find(id) for _, c in ipairs(E.copies) do if c.id:find(id, 1, true) and not c.dead then return c end end end
+local function middle(c) local s = vec3(); for v = 0, c.v.n - 1 do s = s + c.m:transformPoint(c.v.raw[v].pos) end return s * (1 / c.v.n) end
+check('wahacze: krzywy w aucie, nowy na ziemi', middle(find('armOld')).y > 0.2 and middle(find('armNew')).y < 0.1)
+key(2, 0.82); check('krok wyjęcia', shown('Wyjmij krzywy wahacz')); key(1, 0.1); run(1.2); check('krzywy na ziemi', middle(find('armOld')).y < 0.1 and middle(find('armOld')).x < -0.98)
+key(1, 0.1); run(1.2); check('nowy w aucie', middle(find('armNew')).y > 0.2 and math.abs(middle(find('armNew')).x + 0.7) < 0.12)
+key(2, 0.82); key(1, 0.1); run(1.2); check('koło wróciło', E.vis.RIM_RF == true and not find('armNew') and find('armOld') ~= nil)
+key(5, 1.15); key(4, 0.62); check('krok zderzaka', shown('Zdejmij część')); key(1, 0.1); run(1.2)
+check('karoseria podmieniona', E.vis.BODY == false and E.vis.HEADLIGHT == nil and #E.rests == 1 and E.rests[1].tris == 80 and find('z0').i.n == 240)
+do local m = find('z0').m:transformPoint(vec3(0, 0.27, 2.2)); check('zderzak leży z boku', m.x < -1.9 and m.y < 0.15) end
+key(1, 0.1); run(1.2); check('zderzak wrócił', E.vis.BODY == true and E.rests[1].dead and not find('z0'))
+E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('po przerwaniu czysto', not find('armOld'))
+-- zderzak jako osobna część i auto bez możliwości cięcia
+boot(); E.bumper = true; crash(60); park(); key(1, 0.7); key(4, 0.62); key(1, 0.1); run(1); check('osobny zderzak', E.vis.FRONT == false and E.vis.BODY == nil and find('z0') ~= nil)
+boot({ cfg = { CUT_BUMPERS = 0 } }); crash(60); park(); seen = robot(function(v) E.keys.sp = v end); check('bez cięcia: jeden krok', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
+check('nazwy: lakier to nie wnętrze', L.isBodywork({ 'PAINT_BODY' }) and not L.isBodywork({ 'INT_DASH' }) and not L.isBodywork({ 'A', 'HEADLIGHTS' }))
 
 -- 2. podpowiedzi zmieniają się z urządzeniem
 boot(); crash(60); park(); E.pad.R = true; run(0.05); E.pad.R = nil; run(0.05); check('pad: A', shown('A') and not shown('SPACJA'))
