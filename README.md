@@ -1,4 +1,4 @@
-# FR Pit Repair 0.4.0 (wersja testowa)
+# FR Pit Repair 0.4.1 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -34,7 +34,7 @@ Przyciski kierownicy przypisuje się w grze: nowy czat CSP, ikona żarówki, **F
 
 Podnośnik: przed zdjęciem koła wsuń go pod próg i pompuj kolejnymi naciśnięciami „Pracy”. Po dokręceniu koła opuść auto, przytrzymując ten sam przycisk.
 
-Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna źle dokręcona nakrętka daje drgania kierownicy. Dwie lub więcej: koło odpada po 1500 m.
+Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna źle dokręcona nakrętka daje drgania kierownicy. Dwie lub więcej: koło odpada po 1500 m. Zanim odpadnie, można zjechać do boksu i je dokręcić (zerwane nakrętki trzeba najpierw wymienić).
 
 ## Ustawienia `[FR_PIT_REPAIR]`
 
@@ -65,7 +65,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.4.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.4.1 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -91,6 +91,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.4.1**: skrypt znajduje zderzak w modelu auta (0.3.0 odrzucał wszystkie części po nazwach); luźne koło można dokręcić w boksie, zanim odpadnie.
 - **0.4.0**: działający podnośnik, obowiązkowy przed zdjęciem koła; nowy, pewniejszy sposób zdejmowania zderzaka (w 0.3.0 zostawał na aucie).
 - **0.3.0**: przedni i tylny zderzak odjeżdżają na bok (także wtopione w karoserię); krzywy wahacz wychodzi, a nowy wchodzi na jego miejsce.
 - **0.2.0**: zdjęte koło naprawdę schodzi z auta i leży obok (wcześniej zostawało na miejscu); osobny krok dla aut ze zderzakiem wtopionym w karoserię; w logu nazwy znalezionych części.

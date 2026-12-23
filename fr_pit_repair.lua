@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.4.0'
+local VERSION = '0.4.1'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -64,7 +64,7 @@ L.TEXT = {
     engine = 'Napraw silnik', tape = 'Oklej taśmą', tapeHint = '{K}: oklej taśmą (szybciej, ale mniejszy docisk)',
     tap = 'Naciśnij {K}', hold = 'Przytrzymaj {K}', torque = 'Trzymaj {K} i puść na zielonym', release = 'PUŚĆ {K}!', letGo = 'Puść {K}',
     move = '{K}: inna śruba', moveVR = 'Spójrz na punkt albo dotknij go dłonią', moveMouse = 'Najedź kursorem na punkt',
-    quit = '{K}: przerwij', quitNo = 'Najpierw załóż koło i opuść auto',
+    nutSwap = 'Wymień zerwane nakrętki', looseWheel = 'luźne koło', quit = '{K}: przerwij', quitNo = 'Najpierw załóż koło i opuść auto',
     w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył',
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
     ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
@@ -84,7 +84,7 @@ L.TEXT = {
     engine = 'Repair the engine', tape = 'Tape it up', tapeHint = '{K}: tape it up (faster, but less downforce)',
     tap = 'Press {K}', hold = 'Hold {K}', torque = 'Hold {K}, let go in the green', release = 'LET GO {K}!', letGo = 'Let go of {K}',
     move = '{K}: another bolt', moveVR = 'Look at a point or touch it with your hand', moveMouse = 'Point at a bolt',
-    quit = '{K}: stop', quitNo = 'Fit the wheel and lower the car first',
+    nutSwap = 'Replace the stripped nuts', looseWheel = 'loose wheel', quit = '{K}: stop', quitNo = 'Fit the wheel and lower the car first',
     w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right',
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
     ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', strip = 'Stripped thread!', done = 'Repair finished: %s',
@@ -102,10 +102,11 @@ function L.newDamage()
 end
 
 -- Co wymaga naprawy. blown: przebite opony odczytane z gry na żywo.
-function L.needs(D, cfg, blown)
+-- risk / strip: źle dokręcone nakrętki i zerwane gwinty na każdym kole.
+function L.needs(D, cfg, blown, risk)
   local n = { wheels = {}, zones = {}, engine = D.engine < cfg.ENGINE_MIN }
   for i = 0, 3 do
-    if D.susp[i] >= cfg.SUSP_MIN or D.lost[i] or (blown and blown[i]) then n.wheels[#n.wheels + 1] = i end
+    if D.susp[i] >= cfg.SUSP_MIN or D.lost[i] or (blown and blown[i]) or (risk and risk[i] > 0) then n.wheels[#n.wheels + 1] = i end
     if D.body[i] >= cfg.BODY_MIN then n.zones[#n.zones + 1] = i end
   end
   n.any = n.engine or #n.wheels > 0 or #n.zones > 0
@@ -114,15 +115,18 @@ end
 
 -- Lista kroków. kind: tap = naciśnięcie, pump = kolejne naciśnięcia, hold = przytrzymanie, torque = dokręcanie z momentem
 -- hasPart(strefa): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
-function L.buildSteps(D, cfg, blown, hasPart)
-  local n, s = L.needs(D, cfg, blown), {}
+function L.buildSteps(D, cfg, blown, hasPart, risk, strip)
+  local n, s = L.needs(D, cfg, blown, risk), {}
   local function add(id, at, idx, kind, count, secs) s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs } end
   for _, i in ipairs(n.wheels) do
     if cfg.USE_JACK ~= 0 then
       add('jackIn', 'wheel', i, 'tap', 1)
       add('jackUp', 'wheel', i, 'pump', 1)
     end
-    if not D.lost[i] then
+    -- samo luźne koło: wystarczy dokręcić, bez zdejmowania
+    local only = risk and risk[i] > 0 and D.susp[i] < cfg.SUSP_MIN and not D.lost[i] and not (blown and blown[i])
+    if only and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 1.5) end
+    if not D.lost[i] and not only then
       add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, 0.6)
       add('wheelOff', 'wheel', i, 'tap', 1)
     end
@@ -132,7 +136,7 @@ function L.buildSteps(D, cfg, blown, hasPart)
       add('armIn', 'wheel', i, 'tap', 1)
       add('armOn', 'wheel', i, 'hold', 2, 0.8)
     end
-    add('wheelOn', 'wheel', i, 'tap', 1)
+    if not only then add('wheelOn', 'wheel', i, 'tap', 1) end
     add('nutsOn', 'wheel', i, 'torque', cfg.NUTS)
     if cfg.USE_JACK ~= 0 then add('jackDown', 'wheel', i, 'hold', 1, 1.5) end
   end
@@ -201,6 +205,17 @@ function L.jackForce(j, y, target, mass, dt)
   return math.max(0, math.min(g, j.ff + e * mass * 2.4))
 end
 
+-- Nazwy od siatki w górę, tylko z wnętrza modelu auta. Węzły samej gry (powyżej korzenia modelu) mają własne
+-- nazwy i przez nie wszystkie siatki wyglądały na „nie nadwozie”.
+function L.insideModel(path)
+  local r = {}
+  for i, n in ipairs(path) do
+    if i > 1 and (n:find('FBX', 1, true) or n:find('KN5', 1, true) or n:find('BODYTR', 1, true) or n:find('^LOD')) then return r end
+    r[i] = n
+  end
+  return { path[1], path[2], path[3] } -- korzeń nierozpoznany: wystarczą nazwy najbliżej siatki
+end
+
 -- Czy siatka o takiej ścieżce nazw to nadwozie (a nie wnętrze, szyby, lampy ani koła)
 function L.isBodywork(path)
   for _, n in ipairs(path) do
@@ -253,6 +268,7 @@ local saved = ac.storage({ lang = '' }, 'frpr_')
 
 local D = L.newDamage()           -- uszkodzenia pamiętane przez skrypt
 local risk = { [0] = 0, 0, 0, 0 } -- źle dokręcone nakrętki na koło
+local strip = { [0] = 0, 0, 0, 0 } -- w tym zerwane gwinty
 local riskM = 0                   -- metry od wyjazdu z boksu
 local graceUntil = 0              -- do tej chwili nie czytamy uszkodzeń z gry (trwa ich zapis)
 local dismissed = false           -- kierowca skończył lub przerwał, nie pytaj do wyjazdu z boksu
@@ -454,7 +470,7 @@ local function makeTargets(st)
   if st.at == 'wheel' then
     local p, s, w = wheelLocal(st.idx)
     local out = s * (w / 2 + 0.02)
-    if st.id == 'nutsOff' or st.id == 'nutsOn' then
+    if st.id == 'nutsOff' or st.id == 'nutsOn' or st.id == 'nutSwap' then
       local r = st.n > 1 and 0.075 or 0
       for k = 0, st.n - 1 do
         local a = k * 2 * math.pi / st.n
@@ -524,14 +540,12 @@ end
 local function upperPath(ref)
   local t = { ref:name():upper() }
   local n = ref:getParent()
-  for _ = 1, 12 do
+  for _ = 1, 14 do
     if n:size() == 0 then break end
-    local name = n:name():upper()
-    if name == 'BODYTR' then break end
-    t[#t + 1] = name
+    t[#t + 1] = n:name():upper()
     n = n:getParent()
   end
-  return t
+  return L.insideModel(t), t
 end
 
 -- Plik modelu, z którego pochodzi siatka. Tniemy wszystkie modele auta (także uproszczone), a obok kładziemy
@@ -569,15 +583,21 @@ local function getCut(id)
     local c = { meshes = {}, minY = 9 }
     local total, files = 0, {}
     local all = ac.findNodes('carRoot:0'):findMeshes('?')
+    local skipped, away, sample = 0, 0, nil
     for m = 1, all:size() do
       local ref = all:at(m)
       local file = modelOf(ref)
-      if L.isBodywork(upperPath(ref)) then
+      local inside, whole = upperPath(ref)
+      if not L.isBodywork(inside) then
+        skipped = skipped + 1
+        sample = sample or table.concat(whole, ' < ')
+      else
         local world0 = ref:getParent():getWorldTransformationRaw():clone()
         local function toCar(p) return my.worldToLocal:transformPoint(world0:transformPoint(p)) end
         local centre, size = ref:boundingSphere()
         local far = centre and toCar(centre).z * k + size < zCut
         local verts, inds = nil, nil
+        if far then away = away + 1 end
         if not far then verts, inds = ref:getVertices(), ref:getIndices() end
         if verts and inds and verts:size() > 0 then
           local o = toCar(vec3(0, 0, 0))
@@ -612,6 +632,7 @@ local function getCut(id)
     local names = {}
     for i, m in ipairs(c.meshes) do names[i] = m.name end
     log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes, model ' .. tostring(c.file) .. ': ' .. table.concat(names, ', '))
+    log(string.format('cut %s: %d meshes in the car, %d skipped by name, %d away, line z %.2f y %.2f, e.g. %s', id, all:size(), skipped, away, zCut, yCut, tostring(sample)))
     if total >= 60 then cuts[id] = c end
   end)
   if not ok then log('cut failed: ' .. tostring(err)) end
@@ -1000,7 +1021,7 @@ local function stopRepair(apply)
 end
 
 local function startRepair()
-  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 or getCut('z' .. z) ~= nil end)
+  local steps = L.buildSteps(D, cfg, blownNow(), function(z) return #getPart('z' .. z).all > 0 or getCut('z' .. z) ~= nil end, risk, strip)
   if #steps == 0 then return end
   R = { steps = steps, t0 = now, fix = { newTyre = {} }, quit = 0 }
   note = nil
@@ -1015,11 +1036,15 @@ local function finishStep()
     log(string.format('jack: car raised by %.3f m, best %.3f m', jackRise(), J.top or 0))
   elseif st.id == 'jackDown' then J.goal, J.h, J.away = 0, 0, true
   elseif st.id == 'wheelOff' then takeWheelOff(st.idx)
-  elseif st.id == 'wheelOn' then D.lost[st.idx] = false; putWheelOn(st.idx); R.fix.newTyre[st.idx] = true
+  elseif st.id == 'wheelOn' then D.lost[st.idx] = false; putWheelOn(st.idx); R.fix.newTyre[st.idx], R.fix.full = true, true
   elseif st.id == 'nutsOn' then
-    local bad = 0
-    for _, t in ipairs(R.targets) do if t.bad then bad = bad + 1 end end
-    risk[st.idx], D.susp[st.idx], R.fix.full = bad, 0, true
+    local bad, torn = 0, 0
+    for _, t in ipairs(R.targets) do
+      if t.bad then bad = bad + 1 end
+      if t.bad == 'strip' then torn = torn + 1 end
+    end
+    risk[st.idx], strip[st.idx], D.susp[st.idx] = bad, torn, 0
+    risk.told = nil
     physics.setGripDecrease(0, st.idx, 0)
   elseif st.id == 'armOut' then if loose.armOld then loose.armOld.dir = 1 end
   elseif st.id == 'armIn' then if loose.armNew then loose.armNew.dir = -1 end
@@ -1173,11 +1198,12 @@ end
 -- 8. Śledzenie uszkodzeń i skutki na torze
 -------------------------------------------------------------------------------
 
-local function damageList()
+local function damageList(withLoose)
   local n, t = L.needs(D, cfg, nil), {}
   for _, i in ipairs(n.wheels) do t[#t + 1] = T('w' .. i) end
   for _, z in ipairs(n.zones) do t[#t + 1] = T('z' .. z) end
   if n.engine then t[#t + 1] = T('zengine') end
+  for i = 0, 3 do if withLoose and risk[i] > 0 then t[#t + 1] = T('looseWheel') .. ' (' .. T('w' .. i) .. ')' end end
   return table.concat(t, ', '), #t
 end
 
@@ -1240,7 +1266,7 @@ local function clearAll()
   stopRepair(false)
   for i = 0, 3 do
     if D.lost[i] then D.lost[i] = false; setPart(i, true); physics.setGripDecrease(0, i, 0) end
-    risk[i] = 0
+    risk[i], strip[i] = 0, 0
   end
   risk.told, riskM = nil, 0
   D = L.newDamage()
@@ -1297,7 +1323,7 @@ end
 local function drawPanel(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
   if not R then
-    local head = T('prompt') .. ': ' .. (damageList())
+    local head = T('prompt') .. ': ' .. (damageList(true))
     put(head, fit(head, '', 22, k), 24, 22, GREY, k, o)
     if crewBusy() then put(T('pitBusy'), 34, 24, 66, WHITE, k, o)
     else
@@ -1338,7 +1364,7 @@ end
 
 local function wantPrompt()
   return not R and not dismissed and my.isInPit and my.speedKmh < 2 and not sim.isReplayActive
-    and L.needs(D, cfg, blownNow()).any
+    and L.needs(D, cfg, blownNow(), risk).any
 end
 
 local canvas

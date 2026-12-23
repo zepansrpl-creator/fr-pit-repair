@@ -91,7 +91,9 @@ local function boot(opt)
     function s:materialName() return 'mat' end
     function s:getAttribute() return '106.kn5' end
     function s:getParent()
-      local path, pos, k = list[1][2], list[1][3], 1
+      local path, pos = {}, list[1][3]
+      for _, n in ipairs(list[1][2]) do path[#path + 1] = n end
+      path[#path + 1] = 'FBX: model.fbx'; path[#path + 1] = 'DRIVER_AND_WHEELS_ROOT' -- węzły gry nad modelem
       local function up(d) return { size = function() return path[d] and 1 or 0 end, name = function() return path[d] end, isActive = function() return path[d] ~= 'LOD_B' end, getParent = function() return up(d + 1) end,
         getAttribute = function() end, getWorldTransformationRaw = function() return mat4x4.translation(pos) end,
         createMesh = function(_, n, _, v, i) local m = { rest = true, name = n, i = i, tris = i.n / 3, assignMaterialFrom = function() end }; m.dispose = function() m.dead = true end
@@ -187,8 +189,8 @@ local function robot(set, nm)
     local s = table.concat(E.text, '|')
     for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wyjmij krzywy wahacz', 'Załóż nowy wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
     if s:find('Puść ', 1, true) then on = false
-    elseif s:find('PUŚĆ', 1, true) then on = false
-    elseif nm and s:find('puść na zielonym', 1, true) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
+    elseif s:find('PUŚĆ', 1, true) and not nm then on = false
+    elseif nm and (s:find('puść na zielonym', 1, true) or s:find('PUŚĆ', 1, true)) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
     else on = s:find('Naciśnij', 1, true) ~= nil or s:find('Przytrzymaj', 1, true) ~= nil or s:find('puść na zielonym', 1, true) ~= nil end
     set(on)
     return s:find('Naprawa skończona', 1, true) ~= nil or (E.sim.isVRConnected and calls('msg') > 0)
@@ -231,6 +233,7 @@ E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('po przerwaniu czysto
 -- zderzak jako osobna część i auto bez możliwości cięcia
 boot(); E.bumper = true; crash(60); park(); key(1, 0.7); key(4, 0.62); key(1, 0.1); run(1); check('osobny zderzak', E.vis.FRONT == false and E.vis.BODY == nil and find('z0') ~= nil)
 boot({ cfg = { CUT_BUMPERS = 0 } }); crash(60); park(); seen = robot(function(v) E.keys.sp = v end); check('bez cięcia: jeden krok', seen['Wymień uszkodzoną część'] and not seen['Zdejmij część'])
+check('nazwy węzłów gry nie przeszkadzają', #L.insideModel({ 'EXT_BODY', 'EXT_BODY', 'FBX: MODEL.FBX', 'DRIVER_X' }) == 2 and #L.insideModel({ 'A', 'B', 'C', 'D' }) == 3)
 check('nazwy: lakier to nie wnętrze', L.isBodywork({ 'PAINT_BODY' }) and not L.isBodywork({ 'INT_DASH' }) and not L.isBodywork({ 'A', 'HEADLIGHTS' }))
 
 -- 1c. podnośnik: obowiązkowy, podnosi, trzyma, opuszcza; także gdy siła gry działa inaczej niż zakładamy
@@ -277,6 +280,16 @@ boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); run(0.5
 E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 150, 42
 run(10); check('ostrzeżenie', true); run(40); check('koło odpadło', calls('blowTyres') == 1 and E.vis.RIM_RF == false)
 park(); check('pyta o koło', shown('prawy przód')); robot(function(v) E.keys.sp = v end); run(2); check('nowe koło', E.vis.RIM_RF == true)
+
+-- 7b. samo luźne koło: dokręcenie w boksie bez zdejmowania i bez resetu auta
+for _, nm in ipairs({ 60, 140 }) do
+  boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, nm); run(4); check('od razu nie pyta drugi raz', not shown('luźne koło'))
+  E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 100, 28; run(12); check('ostrzeżenie o kole', shown('Koło jest luźne'))
+  park(); check('proponuje dokręcenie', shown('luźne koło (prawy przód)')); E.calls = {}; E.vis = {}; key(1, 0.7); run(0.1)
+  check('właściwy krok ' .. nm, shown(nm > 130 and 'Wymień zerwane nakrętki' or 'Dokręć nakrętki')); robot(function(v) E.keys.sp = v end); run(2)
+  check('bez resetu i bez zdejmowania', calls('reset') == 0 and E.vis.RIM_RF ~= false)
+  E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; run(80); check('koło już trzyma', calls('blowTyres') == 0 and not shown('Koło jest luźne'))
+end
 
 -- 8. VR: wzrok + spust, dotyk dłonią, panel 3D, horyzont poziomo
 boot({ vr = true }); E.car.suspensionDamage[1] = 0.5; run(2); park(); check('VR: panel 3D', E.quads > 0 and shown('SPUST'))
