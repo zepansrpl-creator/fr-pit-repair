@@ -1,4 +1,4 @@
-# FR Pit Repair 0.7.0 (wersja testowa)
+# FR Pit Repair 0.8.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -32,6 +32,12 @@ W swoim boksie przytrzymaj „Pracę”, a otworzy się lista. Działa także w 
 Strzałki góra/dół wybierają wiersz, lewo/prawo zmieniają wartość. Na kierownicy wiersz wybierają „Poprzednia” i „Następna”, a wartość zmienia „Akcja”. W VR patrzysz na wiersz albo używasz gałki.
 
 Przy każdej pozycji jest szacowany czas, a przy „Zacznij” suma. Gdy zostawiasz uszkodzenie, lista mówi, jaki będzie skutek.
+
+## Mechanik i śruby
+
+Mechanik to postać z gry (`content/objects3D/pitcrewtyre.kn5`), którą skrypt ustawia przy aktualnej śrubie. Widać go też przy autach innych graczy. Kierowca może go wyłączyć w panelu „FR Pit Repair: sterowanie”. W VR widać tylko narzędzie, bo mechanikiem jest sam kierowca.
+
+Skrypt sam odczytuje z modelu, ile śrub ma koło. Gdy się pomyli, wpisz auto w `NUTS_CARS`.
 
 ## Skutki tego, co zostawisz
 
@@ -81,7 +87,9 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | Klucz | Domyślnie | Opis |
 |---|---|---|
 | `LANGUAGE` | `EN` | `EN` albo `PL` |
-| `NUTS` | `5` | nakrętki na koło, `1` = centralna |
+| `NUTS` | `5` | nakrętki na koło, gdy nie da się ich odczytać z modelu auta, `1` = centralna |
+| `NUTS_CARS` | puste | liczba śrub dla wybranych aut, np. `ks_porsche*:5, rss_gt*:1` |
+| `MECHANIC` | `1` | `1` = przy aucie widać mechanika z narzędziami |
 | `BODY_MIN` | `15` | od jakiego uszkodzenia nadwozia (km/h) trzeba naprawiać |
 | `SUSP_MIN` | `0.05` | od jakiego uszkodzenia zawieszenia (0-1) |
 | `ENGINE_MIN` | `700` | poniżej tej wartości silnik wymaga naprawy (nowy ma 1000) |
@@ -120,7 +128,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.7.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.8.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -147,6 +155,9 @@ Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu
 - [ ] VR: panel jest czytelny, wzrok wybiera śrubę, spust działa, wysokość kamery jest dobra.
 
 Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shaders_patch.log` (wpisy `[FRPR]`) i zrzut ekranu.
+- [ ] Mechanik klęka przy kole, a klucz kręci się na wybranej śrubie.
+- [ ] Auta V8 mają jedną centralną śrubę, MX-5 cztery.
+- [ ] Na trzech monitorach widać punkty na kole i podgląd śrub obok panelu.
 
 ## Znane ograniczenia
 
@@ -159,6 +170,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.8.0**: przy aucie pracuje widoczny mechanik (model z gry): kręci kluczem albo pistoletem, zdejmuje i przenosi koło, zderzak, spojler i szybę, pompuje podnośnik; liczba i miejsce śrub odczytane z modelu koła, więc auta z centralną śrubą mają jedną; na trzech monitorach punkty rysowane na ekranie i dodatkowy podgląd śrub obok panelu.
 - **0.7.0**: kolega z zespołu może robić osobną pracę przy Twoim aucie; tabela najszybszych napraw na stronie internetowej.
 - **0.6.0**: skutki uszkodzeń, które zostawisz; czas przy każdej pracy; dźwięki; inni widzą i słyszą naprawę; pomoc kolegi z zespołu; tabela najszybszych napraw z kopiowaniem na Discorda.
 - **0.5.0**: lista prac z wyborem, co naprawić, a co zostawić; nowe koła z wybraną mieszanką albo stare; wymiana pękniętej przedniej szyby i spojlera; ręczne tankowanie; skrypt sam rozpoznaje zderzaki i dobiera cięcie do auta (sprawdzone na modelach 11 aut).

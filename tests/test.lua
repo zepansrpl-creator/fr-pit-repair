@@ -19,15 +19,27 @@ function M:transformVector(p) return self.f(p) - self.f(vec3()) end
 function M:mul(b) local f, g = self.f, b.f; return mk(function(p) return g(f(p)) end) end
 function M:set(b) self.f = b.f end
 function M:clone() return mk(self.f) end
-mat4x4 = { translation = function(o) return mk(function(p) return p + o end) end,
+function vec4rows(p, r) return vec3(p.x * r[1][0] + p.y * r[2][0] + p.z * r[3][0] + r[4][0], p.x * r[1][1] + p.y * r[2][1] + p.z * r[3][1] + r[4][1], p.x * r[1][2] + p.y * r[2][2] + p.z * r[3][2] + r[4][2]) end
+mat4x4 = setmetatable({}, { __call = function(_, a, b, c, d) local r = { a, b, c, d }; for _, x in ipairs(r) do for k = 0, 3 do assert(x[k] == x[k] and math.abs(x[k]) < 1e4) end end; local m = mk(function(p) return vec4rows(p, r) end); return m end })
+for k, v in pairs({ translation = function(o) return mk(function(p) return p + o end) end,
   rotation = function(a, x) return mk(function(p) local c, s = math.cos(a), math.sin(a)
     local cr = vec3(x.y * p.z - x.z * p.y, x.z * p.x - x.x * p.z, x.x * p.y - x.y * p.x)
-    return p * c + cr * s + x * (x:dot(p) * (1 - c)) end) end }
+    return p * c + cr * s + x * (x:dot(p) * (1 - c)) end) end }) do mat4x4[k] = v end
 local V2 = {}
 function vec2(x, y) return setmetatable({ x = x or 0, y = y or 0 }, V2) end
 V2.__mul = function(a, b) return vec2(a.x * b, a.y * b) end
 function vec4(a, b, c, d) return { [0] = a, b, c, d } end
 function rgbm(r, g, b, m) return { r = r, g = g, b = b, mult = m } end
+
+-- uproszczony szkielet mechanika: nazwa, rodzic, przesunięcie
+SKEL = {}
+local function bone(name, parent, x, y, z) local v = { vec4(1, 0, 0, 0), vec4(0, 1, 0, 0), vec4(0, 0, 1, 0), vec4(x, y, z, 1) }
+  SKEL[#SKEL + 1] = { 'CREW:' .. name, parent, v, rows = { vec3(1, 0, 0), vec3(0, 1, 0), vec3(0, 0, 1), vec3(x, y, z) } }; return #SKEL end
+do local c = bone('CREW', nil, 0, 0, 0); local m = bone('RIG_Center', c, 0, 0.91, -0.1); local h = bone('RIG_Hips', m, 0, 0.2, 0); local t = bone('RIG_Cest', h, 0, 0.2, 0)
+  bone('RIG_Head', bone('RIG_Nek', t, 0, 0.22, 0), 0, 0.06, 0); bone('AIRGUN', c, 0.26, 0.8, -0.05)
+  for _, s in ipairs({ 'L', 'R' }) do local o = s == 'L' and 1 or -1
+    bone('RIG_HAND_' .. s, bone('RIG_ForeArm_' .. s, bone('RIG_Arm_' .. s, t, o * 0.18, 0.06, 0), o * 0.07, -0.3, -0.03), o * 0.02, -0.2, 0.08)
+    bone('RIG_Hill_' .. s, bone('RIG_Shin_' .. s, bone('RIG_Leg_' .. s, m, o * 0.09, 0, 0), o * 0.07, -0.38, 0), o * 0.07, -0.4, -0.03) end end
 
 FRPR_TEST = true
 local L = dofile('fr_pit_repair.lua')
@@ -68,7 +80,7 @@ local function boot(opt)
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
     { active = true, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } } } }
   -- model auta jak w Peugeocie 106: ukrywanie węzła nic nie daje, liczą się siatki; zderzak jest częścią karoserii
-  E.copies = {}
+  E.copies, E.crew = {}, {}
   E.nodes = MODEL or {
     { 'BODY', {}, vec3(), { vec3(-0.8, 0.2, 2.2), vec3(0.8, 0.2, 2.2), vec3(0, 0.4, 2.3), vec3(-0.8, 0.8, 2), vec3(0.8, 0.8, 2), vec3(0, 1, 1) }, { 0, 1, 2, 3, 4, 5 }, 80 },
     { 'BODY_B', { 'LOD_B' }, vec3(), { vec3(-0.8, 0.2, 2.2), vec3(0.8, 0.2, 2.2), vec3(0, 0.4, 2.3) }, { 0, 1, 2 }, 60 },
@@ -99,7 +111,7 @@ local function boot(opt)
       for _, n in ipairs(list[1][2]) do path[#path + 1] = n end
       path[#path + 1] = 'FBX: model.fbx'; path[#path + 1] = 'DRIVER_AND_WHEELS_ROOT' -- węzły gry nad modelem
       local function up(d) return { size = function() return path[d] and 1 or 0 end, name = function() return path[d] end, isActive = function() return path[d] ~= 'LOD_B' end, getParent = function() return up(d + 1) end,
-        getAttribute = function() end, getWorldTransformationRaw = function() return mat4x4.translation(pos) end,
+        getAttribute = function() end, getWorldTransformationRaw = function() return mat4x4.translation(pos + vec3(0, opt.lifted and E.lift or 0, 0)) end,
         createMesh = function(_, n, _, v, i) local m = { rest = true, name = n, i = i, tris = i.n / 3, assignMaterialFrom = function() end }; m.dispose = function() m.dead = true end
           E.rests[#E.rests + 1] = m; return m end } end
       return up(1)
@@ -132,7 +144,14 @@ local function boot(opt)
       if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } end
       return meshSet(r)
     end
-    function s:createNode(id) local n = { id = id, m = mat() }; E.copies[#E.copies + 1] = n
+    function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque'); local where = own and E.crew or E.copies; where[#where + 1] = n
+      function n:loadKN5Async(file, f) -- szkielet mechanika: SKEL = { { nazwa, numer rodzica, wiersze } }
+        if opt.nocrew then f('no file') return end
+        local refs = {}
+        for k, b in ipairs(SKEL) do refs[k] = { b = b, raw = mat4x4(unpack(b[3])) }; local r = refs[k]; r.raw.row1, r.raw.row2, r.raw.row3, r.raw.row4 = unpack(b.rows)
+          function r:name() return b[1] end; function r:getTransformationRaw() return r.raw end
+          function r:getChildren() local c = {}; for q, x in ipairs(SKEL) do if x[2] == k then c[#c + 1] = refs[q] end end; return { size = function() return #c end, at = function(_, i) return c[i] end } end end
+        n.refs = refs; f(nil, refs[1]) end
       function n:getTransformationRaw() return n.m end; function n:dispose() n.dead = true end
       function n:createMesh(_, _, v, i) n.v, n.i = v, i; local c = {}
         function c:assignMaterialFrom() n.mat = true end; function c:ensureUniqueMaterials() return c end; function c:setMaterialTexture(_, col) n.color = col end; return c end; return n end
@@ -159,7 +178,7 @@ local function boot(opt)
   ac.getDriverTeam = function(i) return i == 0 and 'FR' or E.others[i] and E.others[i].team end
   ac.getCarName = function() return 'Mazda MX-5 Cup' end; ac.getServerName = function() return 'FR TEST' end
   ac.sendChatMessage = function(m) E.chat[#E.chat + 1] = m; return true end; ac.setClipboardText = function(x) E.clip = x; return true end
-  ac.CameraMode = { Cockpit = 0 }
+  ac.CameraMode = { Cockpit = 0 }; ac.FolderID = { Root = 4 }; ac.getFolder = function() return 'ac' end; ac.getCarID = function(i) return opt.carid or 'test_car' end
   ac.AudioEvent = { fromFile = function(p) local a = { name = p.filename:match('([%w]+)%.wav'), loop = p.loop }; E.sounds[#E.sounds + 1] = a
     function a:setPosition(q) assert(q.x); a.pos = q end; function a:start() a.on = true end; function a:dispose() a.on, a.dead = false, true end; return a end }
   JSON = { stringify = function(d) return d end, parse = function(x) return x end }; E.posts = {}
@@ -461,6 +480,62 @@ boot({ webstatus = 500 }); run(70); check('błąd strony: ponawia', #E.posts == 
 crack(true); run(1.5); crash(60); E.lines = 0; run(0.02); check('cała szyba: bez rys', E.lines == 0); E.vis.CRACK = true; run(0.1); check('rysy z kabiny: ' .. E.lines, E.lines > 60); E.sim.cameraMode = 1; run(0.05); E.lines = 0; run(0.02); check('z zewnątrz bez rys', E.lines == 0)
 -- krzywy spojler
 boot(); E.car.speedKmh = 200; run(0.1)
+
+-- śruby odczytane z modelu
+do
+  local function part(y, z, half, x, tris) local t = {}; for i = 1, (tris or 20) * 3 do t[i] = 0 end; return { x0 = x - 0.01, x1 = x, y0 = y - half, y1 = y + half, z0 = z - half, z1 = z + half, tris = t } end
+  local five = {}; for k = 0, 4 do local a = 0.3 + k * 2 * math.pi / 5; five[#five + 1] = part(0.055 * math.cos(a), 0.055 * math.sin(a), 0.009, 0.08); five[#five + 1] = part(0.055 * math.cos(a), 0.055 * math.sin(a), 0.012, 0.07) end
+  local n, s = L.hubNuts(five); check('pięć śrub z modelu', n == 5 and #s == 5 and s[1].x == 0.08)
+  five[#five + 1] = part(0, 0, 0.03, 0.09); check('kapsel nie myli śrub', L.hubNuts(five) == 5)
+  check('centralna śruba', L.hubNuts({ part(0, 0, 0.05, 0.12), part(0, 0, 0.3, 0.1) }) == 1); check('nie wiadomo', L.hubNuts({ part(0, 0, 0.3, 0.1) }) == nil)
+  check('śruby z ustawień', L.nutsFor('ks_porsche*:5, rss_gt_shadow_v8:1', 'RSS_GT_Shadow_V8') == 1 and L.nutsFor('ks_porsche*:5', 'ks_porsche_911') == 5 and L.nutsFor('ks_porsche*:5', 'ks_audi') == nil)
+  local w = L.around({ x = 1.5, z = 0 }, { x = -1.5, z = 0.2 }, 1, 2); check('naokoło auta', #w == 3 and math.abs(w[1].z) > 2); check('prosto', #L.around({ x = 1.5, z = 0 }, { x = 1.5, z = 1 }, 1, 2) == 1)
+end
+-- jedna śruba: jeden cel, a źle dokręcona gubi koło
+boot({ cfg = { NUTS_CARS = 'test_*:1' } }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(0.2); check('centralna: bez licznika', shown('Odkręć nakrętki') and not shown('0/5'))
+-- mechanik: dłonie na kluczu, narzędzie przy śrubie, sprzątanie
+boot(); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(4); E.keys.sp = true; run(0.3)
+do
+  local crew, wrench; for _, c in ipairs(E.crew) do if c.refs then crew = c elseif c.id:find('wrench') and not wrench then wrench = c end end
+  check('mechanik jest', crew and not crew.dead)
+  local function at(name) local k; for q, b in ipairs(SKEL) do if b[1] == 'CREW:' .. name then k = q end end; local p = vec3(); while k do p = crew.refs[k].raw:transformPoint(p); k = SKEL[k][2] end; return crew.m:transformPoint(p) end
+  local nut = wrench.m:transformPoint(vec3()); check('klucz na śrubie', nut:distance(vec3(-0.96, 0.33, 1.3)) < 0.1)
+  local a, b = at('RIG_HAND_L'), at('RIG_HAND_R'); check('dłoń przy główce', math.min(a:distance(nut), b:distance(nut)) < 0.25); check('dłoń na rękojeści', math.max(a:distance(nut), b:distance(nut)) > 0.2 and math.max(a:distance(nut), b:distance(nut)) < 0.5)
+  check('kolano przy ziemi', math.min(at('RIG_Shin_L').y, at('RIG_Shin_R').y) < 0.2); check('stoi z boku auta', at('RIG_Center').x < -1.1)
+  local m, far = wrench.m:transformVector(vec3(0, 1, 0)), 0; run(0.2, function() far = math.max(far, wrench.m:transformVector(vec3(0, 1, 0)):distance(m)) end); check('klucz się rusza', far > 0.05)
+  E.keys.sp = nil; run(0.1); E.release(); local left = 0; for _, c in ipairs(E.crew) do if not c.dead then left = left + 1 end end; check('mechanik posprzątany', left == 0)
+end
+boot({ nocrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('bez modelu naprawa działa', shown('Odkręć nakrętki')); check('bez modelu nie ma narzędzi', (function() for _, c in ipairs(E.crew) do if not c.dead then return false end end return true end)())
+boot({ cfg = { MECHANIC = 0 } }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('mechanik wyłączony', #E.crew == 0 and shown('Odkręć nakrętki'))
+-- mechanik przy aucie innego gracza stoi przy tamtym aucie
+boot(); do
+  local w = {}; for k = 0, 3 do w[k] = { position = vec3(5 + (k % 2 == 0 and 0.8 or -0.8), 0.33, 9 + (k < 2 and 1.3 or -1.3)), tyreWidth = 0.28 } end
+  local o = vec3(5, 0, 9); E.others[1] = { index = 1, sessionID = 7, isConnected = true, isInPitlane = true, driver = 'Jan', team = 'X', position = o, wheels = w, bodyTransform = mat4x4.translation(o), worldToLocal = mat4x4.translation(o * -1), aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), enginePosition = 1 }
+  E.sim.cameraPosition = vec3(3, 1, 3)
+  for step = 1, 29 do for idx = 0, 3 do
+    local at = step <= 12 and idx or step <= 17 and idx or 0
+    E.net.status.cb(E.others[1], { state = 1, step = step, idx = at, at = 2, total = 9, act = 1, wheels = 0, secs = 3 }); run(0.1)
+  end end
+  local alive; for _, c in ipairs(E.crew) do if c.refs and not c.dead then alive = c end end
+  check('mechanik u innego gracza', alive ~= nil); local p = alive and alive.m:transformPoint(vec3()) or vec3(); check('stoi przy jego aucie', p:distance(o) < 4 and p:distance(o) > 0.8)
+  E.net.status.cb(E.others[1], { state = 0, step = 0, idx = 0, at = 0, total = 0, act = 0, wheels = 0, secs = 0 }); run(0.2); check('mechanik innego gracza znika', alive.dead)
+end
+
+-- trzy monitory: punkty na ekranie, a gdy gra źle liczy miejsce, zostaje podgląd i punkty 3D
+for _, mode in ipairs({ 'dobrze', 'tylko środkowy', 'wcale' }) do
+  boot(); E.sim.isTripleMode, E.sim.windowWidth, E.dots, E.rings = true, 5760, {}, 0
+  ui.drawCircle = function(p, r) E.dots[#E.dots + 1] = p end; ui.drawCircleFilled = function() end; render.circle = function() E.rings = E.rings + 1 end
+  local function px(p) return vec2(2880 + (p.z - 1.3) * 1000, 540 - (p.y - 0.33) * 1000) end -- umowny rzut na środkowy ekran
+  render.ProjectFace = { Screen = -2, Center = 1 }; ac.getTripleConfiguration = function() return { screens = { [1] = { xFrom = 1 / 3, xTo = 2 / 3 } } } end
+  ui.projectPoint = function(p) local v = px(p); return mode == 'dobrze' and v or vec2((v.x - 1920) * 3 + 700, v.y) end
+  render.projectPoint = function(p, f) local v = px(p); if mode == 'wcale' then return vec2(math.huge, 0) end; return f == 1 and vec2((v.x - 1920) / 1920, v.y / 1080) or vec2(0.1, 0.1) end
+  render.createPointRay = function(v) return { sphere = function(_, c, r) local q = px(c); return math.abs(q.x - v.x) + math.abs(q.y - v.y) < r * 1000 and 1 or -1 end } end
+  crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(0.2); E.dots, E.rings = {}, 0; run(0.02)
+  local want = mode == 'wcale' and 5 or 10
+  check('triple ' .. mode .. ': kółka ' .. #E.dots, #E.dots == want); check('triple ' .. mode .. ': punkty 3D', (E.rings > 0) == (mode == 'wcale'))
+  if mode ~= 'wcale' then check('triple ' .. mode .. ': na środkowym', E.dots[1].x > 2700 and E.dots[1].x < 3060) end
+  E.ui.mousePos = E.dots[#E.dots - 2]; E.ui.mouseDelta = vec2(1, 0); run(0.05); E.ui.isMouseLeftKeyDown = true; run(0.7); E.ui.isMouseLeftKeyDown = false; run(0.05); check('triple ' .. mode .. ': mysz', shown('1/5'))
+end
 
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText

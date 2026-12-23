@@ -10,8 +10,9 @@ def check(n, c):
     if c: ok += 1
     else: bad += 1; print('FAIL:', n)
 class Player:
+    all = []
     def __init__(s, i, opt='{}'):
-        s.i = i; s.r = lj.LuaRuntime(encoding='utf-8'); s.r.execute(src); s.r.execute('boot(%s)' % opt)
+        s.i = i; Player.all.append(s); s.r = lj.LuaRuntime(encoding='utf-8'); s.r.execute(src); s.r.execute('boot(%s)' % opt)
         s.r.execute("ac.getDriverName=function(i) if i==0 then return '%s' end return E.others[i] and E.others[i].driver end; E.car.sessionID=%d; LOG={}; ac.log=function(x) LOG[#LOG+1]=x end" % (NAMES[i], 10 + i))
         s.r.execute('''function other(i, id, name) local w={}; for k=0,3 do w[k]={position=vec3(k%2==0 and 0.8 or -0.8,0.33,k<2 and 1.3 or -1.3),tyreWidth=0.28} end
           local b=mat4x4.translation(vec3()); function b:clone() return mat4x4.translation(vec3()) end
@@ -141,4 +142,5 @@ def both2():
         if p.has('Naprawa skończona'): fin.add(p.i)
         robot(p, S[p.i])
 run(P, 30, lambda: len(fin) == 2, each=both2); run(P, 2); check('obaj skończyli', len(fin) == 2 and a.r.globals().E.car.damage[0] == 0 and b.r.globals().E.car.damage[0] == 0)
+for q in Player.all: check('bez błędów mechanika', not any('failed' in str(x) for x in q.r.globals().LOG.values()))
 print(ok, 'OK,', bad, 'błędów'); sys.exit(bad > 0)

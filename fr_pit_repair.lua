@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.7.0'
+local VERSION = '0.8.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -15,7 +15,9 @@ local L = { VERSION = VERSION }
 
 L.DEFAULTS = {
   LANGUAGE = 'EN',         -- EN albo PL (kierowca może przełączyć u siebie)
-  NUTS = 5,                -- nakrętki na koło (1 = centralna)
+  NUTS = 5,                -- nakrętki na koło, gdy nie da się ich odczytać z modelu auta (1 = centralna)
+  NUTS_CARS = '',          -- liczba śrub dla wybranych aut, np. 'ks_porsche*:5, rss_gt*:1'
+  MECHANIC = 1,            -- 1 = przy aucie widać mechanika z narzędziami
   BODY_MIN = 15,           -- od jakiego uszkodzenia nadwozia (km/h) strefa wymaga naprawy
   SUSP_MIN = 0.05,         -- od jakiego uszkodzenia zawieszenia (0-1)
   ENGINE_MIN = 700,        -- poniżej tylu punktów życia silnik wymaga naprawy (nowy = 1000)
@@ -105,7 +107,7 @@ L.TEXT = {
     recTitle = 'Najszybsze naprawy', recCopy = 'Kopiuj tabelę na Discorda', recCopied = 'Tabela skopiowana, wklej ją na Discordzie', recNone = 'Jeszcze nikt nic nie wymienił.', recHelp = 'z pomocą kolegi',
     recNew = '%s: %s, nowy rekord serwera!', recTime = '%s: %s', recPlace = '%s: %s, %d. miejsce w tabeli',
     r_wheel = 'Koło', r_arm = 'Koło z wahaczem', r_front = 'Przedni zderzak', r_rear = 'Tylny zderzak', r_side = 'Bok auta', r_wing = 'Spojler', r_glass = 'Przednia szyba',
-    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
+    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
@@ -142,7 +144,7 @@ L.TEXT = {
     recTitle = 'Fastest repairs', recCopy = 'Copy the table for Discord', recCopied = 'Table copied, paste it on Discord', recNone = 'Nobody has replaced anything yet.', recHelp = 'with a team-mate',
     recNew = '%s: %s, new server record!', recTime = '%s: %s', recPlace = '%s: %s, no. %d in the table',
     r_wheel = 'Wheel', r_arm = 'Wheel with arm', r_front = 'Front bumper', r_rear = 'Rear bumper', r_side = 'Side panel', r_wing = 'Rear wing', r_glass = 'Windscreen',
-    chat = 'Repair: %s. Total %s', volume = 'Volume', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
+    chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
@@ -198,7 +200,7 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
       end
       if not off and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 1.5) end
       if off and not D.lost[i] then
-        add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, 0.6)
+        add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, cfg.NUTS == 1 and 1.2 or 0.6)
         add('wheelOff', 'wheel', i, 'tap', 1)
       end
       if arm then
@@ -671,7 +673,7 @@ function L.tubes(paths, radius) -- rurki o 8 bokach wzdłuż łamanych; zwraca w
     for i, p in ipairs(path) do
       local a, b = path[math.max(1, i - 1)], path[math.min(#path, i + 1)]
       local dir = (b - a):normalize()
-      local side = vec3(-dir.z, 0, dir.x):normalize()
+      local side = math.abs(dir.y) > 0.999 and vec3(1, 0, 0) or vec3(-dir.z, 0, dir.x):normalize()
       local up = vec3(side.y * dir.z - side.z * dir.y, side.z * dir.x - side.x * dir.z, side.x * dir.y - side.y * dir.x)
       local first = #verts
       for q = 0, sides - 1 do
@@ -691,6 +693,227 @@ function L.tubes(paths, radius) -- rurki o 8 bokach wzdłuż łamanych; zwraca w
   return verts, inds
 end
 
+-- Śruby koła odczytane z modelu auta --------------------------------------------------------------
+-- list: osobne kawałki siatek koła (ramki względem piasty, x rośnie na zewnątrz auta, tris = lista wierzchołków)
+-- Zwraca liczbę śrub i ich położenia { y, z, x }: 3-10 śrub na okręgu, 1 = centralna, nil = nie wiadomo
+function L.hubNuts(list)
+  local spots, centre = {}, nil
+  for _, s in ipairs(list) do
+    local y, z, half = (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2, math.max(s.y1 - s.y0, s.z1 - s.z0) / 2
+    local r, tris = math.sqrt(y * y + z * z), #s.tris / 3
+    if r > 0.033 and r < 0.086 and half > 0.0038 and half < 0.021 and tris >= 6 then
+      local a, near = math.atan2(z, y), nil
+      for _, p in ipairs(spots) do
+        local d = math.abs(a - p.a) % (2 * math.pi)
+        if math.min(d, 2 * math.pi - d) < 0.2 and math.abs(r - p.r) < 0.008 then near = p end
+      end
+      if not near then spots[#spots + 1] = { y = y, z = z, x = s.x1, a = a, r = r }
+      elseif s.x1 > near.x then near.x, near.y, near.z = s.x1, y, z end
+    elseif r < 0.012 and half > 0.014 and half < 0.068 and tris >= 12 and (not centre or s.x1 > centre.x) then centre = { y = 0, z = 0, x = s.x1 } end
+  end
+  table.sort(spots, function(a, b) return a.a < b.a end)
+  local n = #spots
+  if n >= 3 and n <= 10 then
+    local even = true
+    for i, p in ipairs(spots) do
+      local gap = (spots[i % n + 1].a - p.a) % (2 * math.pi)
+      if math.abs(gap - 2 * math.pi / n) > 0.25 or math.abs(p.r - spots[1].r) > 0.008 then even = false end
+    end
+    if even then return n, spots end
+  end
+  if centre then return 1, { centre } end
+  return nil
+end
+
+-- „mazda_mx5_cup:4, rss_gt*:1” -> liczba śrub dla auta o tej nazwie albo nil
+function L.nutsFor(list, id)
+  for name, n in tostring(list or ''):gmatch('([%w_%-%*%.]+)%s*:%s*(%d+)') do
+    local pattern = '^' .. name:lower():gsub('[%-%.]', '%%%0'):gsub('%*', '.*') .. '$'
+    if tostring(id):lower():find(pattern) then return math.max(1, math.min(8, tonumber(n))) end
+  end
+end
+
+-- Mechanik: szkielet ustawiany co klatkę tak, żeby dłonie trafiały w śrubę --------------------------
+-- Przekształcenie to 12 liczb: trzy wiersze obrotu i przesunięcie, punkt mnożymy z lewej (jak w grze).
+local G = {}
+L.G = G
+
+function G.mul(a, b)
+  local r = {}
+  for i = 0, 3 do
+    local x, y, z = a[i * 3 + 1], a[i * 3 + 2], a[i * 3 + 3]
+    for k = 1, 3 do r[i * 3 + k] = x * b[k] + y * b[3 + k] + z * b[6 + k] + (i == 3 and b[9 + k] or 0) end
+  end
+  return r
+end
+function G.inv(a) -- obrót bez skalowania
+  local r = { a[1], a[4], a[7], a[2], a[5], a[8], a[3], a[6], a[9] }
+  for k = 1, 3 do r[9 + k] = -(a[10] * r[k] + a[11] * r[3 + k] + a[12] * r[6 + k]) end
+  return r
+end
+function G.point(m, p) return vec3(p.x * m[1] + p.y * m[4] + p.z * m[7] + m[10], p.x * m[2] + p.y * m[5] + p.z * m[8] + m[11], p.x * m[3] + p.y * m[6] + p.z * m[9] + m[12]) end
+function G.dir(m, p) return vec3(p.x * m[1] + p.y * m[4] + p.z * m[7], p.x * m[2] + p.y * m[5] + p.z * m[8], p.x * m[3] + p.y * m[6] + p.z * m[9]) end
+function G.cross(a, b) return vec3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) end
+function G.rows(x, y, z, p) return { x.x, x.y, x.z, y.x, y.y, y.z, z.x, z.y, z.z, p and p.x or 0, p and p.y or 0, p and p.z or 0 } end
+-- układ: z wzdłuż d, y możliwie blisko p
+function G.frame(d, p, pos)
+  local z = d:clone():normalize()
+  local x = G.cross(p, z)
+  if x:length() < 0.001 then x = G.cross(math.abs(z.x) < 0.9 and vec3(1, 0, 0) or vec3(0, 1, 0), z) end
+  x = x:normalize()
+  return G.rows(x, G.cross(z, x), z, pos)
+end
+function G.turn(d, p, d2, p2) return G.mul(G.inv(G.frame(d, p)), G.frame(d2, p2)) end -- obrót: d, p -> d2, p2
+function G.arc(a, b) -- najkrótszy obrót a -> b, bez skręcania wokół własnej osi
+  a, b = a:clone():normalize(), b:clone():normalize()
+  local v, c = G.cross(a, b), a:dot(b)
+  if c < -0.999 then return G.turn(a, vec3(0, 0, 1), b, vec3(0, 0, 1)) end
+  local k = 1 / (1 + c)
+  return { v.x * v.x * k + c, v.x * v.y * k + v.z, v.x * v.z * k - v.y, v.x * v.y * k - v.z, v.y * v.y * k + c, v.y * v.z * k + v.x, v.x * v.z * k + v.y, v.y * v.z * k - v.x, v.z * v.z * k + c, 0, 0, 0 }
+end
+function G.pitch(a, yaw) -- pochylenie w przód (oś x), potem skręt w bok (oś y)
+  local c, s, u, w = math.cos(a), math.sin(a), math.cos(yaw or 0), math.sin(yaw or 0)
+  return G.mul({ 1, 0, 0, 0, c, s, 0, -s, c, 0, 0, 0 }, { u, 0, -w, 0, 1, 0, w, 0, u, 0, 0, 0 })
+end
+
+G.NEED = { 'Center', 'Hips', 'Cest', 'Nek', 'Head', 'Arm_L', 'ForeArm_L', 'HAND_L', 'Arm_R', 'ForeArm_R', 'HAND_R', 'Leg_L', 'Shin_L', 'Hill_L', 'Leg_R', 'Shin_R', 'Hill_R' }
+
+-- bones: lista { name, parent = numer, m = lokalne przekształcenie } od korzenia w dół
+function G.rig(bones)
+  local g = { bones = bones, at = {}, bind = {} }
+  for i, b in ipairs(bones) do
+    g.bind[i] = b.parent and G.mul(b.m, g.bind[b.parent]) or b.m
+    local short = b.name:match('RIG_(.+)$') or b.name:match('AIRGUN$') and 'AIRGUN'
+    if short then g.at[short] = i end
+  end
+  for _, n in ipairs(G.NEED) do if not g.at[n] then return nil, n end end
+  return g
+end
+
+-- pose: { kneel 0-1, lead = która stopa z przodu, step = faza kroku, stride 0-1, left, right = cele nadgarstków (układ postaci, przodem do +z), look }
+-- Zwraca lokalne przekształcenia kości, które trzeba wpisać do modelu: { [numer] = m }
+function G.solve(g, pose)
+  local at, bind, world = g.at, g.bind, {}
+  local function joint(n) local b = bind[at[n]]; return vec3(b[10], b[11], b[12]) end
+  local function put(n, rot, p) -- kość obrócona względem pozycji wyjściowej i przeniesiona w p
+    local b = bind[at[n]]
+    local m = G.mul({ b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], 0, 0, 0 }, rot)
+    m[10], m[11], m[12] = p.x, p.y, p.z
+    world[at[n]] = m
+  end
+  local function follow(child, parent, rot, p) return p + G.dir(rot, joint(child) - joint(parent)) end
+  local function mix(a, b, k) return a + (b - a) * k end
+  local k = pose.kneel
+  local reach = (joint('ForeArm_L') - joint('Arm_L')):length() + (joint('HAND_L') - joint('ForeArm_L')):length() - 0.01
+  local mid = (pose.left + pose.right) * 0.5
+  local yaw = math.max(-0.8, math.min(0.8, math.atan2(mid.x, math.max(0.15, mid.z)) * 0.8))
+
+  -- pochylamy się tylko tyle, ile trzeba, żeby obie dłonie dosięgły celu
+  local pelvis, hipRot, back, chest, hips
+  local lean, shift, low = pose.kneel * 0.35, 0, 0
+  for try = 0, 14 do
+    pelvis = vec3(0, mix(joint('Center').y, 0.37, k) - low, mix(joint('Center').z, 0.02, k) + shift)
+    hipRot = G.pitch(lean * 0.35, yaw * 0.3)
+    hips = follow('Hips', 'Center', hipRot, pelvis)
+    local spine = G.pitch(lean * 0.75, yaw * 0.6)
+    chest = follow('Cest', 'Hips', spine, hips)
+    back = G.pitch(lean, yaw)
+    local far = 0
+    for _, s in ipairs({ 'L', 'R' }) do
+      local d = (s == 'L' and pose.left or pose.right) - follow('Arm_' .. s, 'Cest', back, chest)
+      far = math.max(far, d:length() - reach)
+    end
+    pose.short = far
+    put('Center', hipRot, pelvis); put('Hips', spine, hips); put('Cest', back, chest)
+    if far <= 0 then break end
+    lean = math.min(1.25, lean + 0.07)
+    shift = math.min(0.14, shift + 0.012)
+    if k < 0.5 then low = math.min(0.18, low + 0.014) end
+  end
+
+  local function limb(a, b, c, from, to, base, pole) -- dwie kości i zgięcie w stronę pole
+    local l1, l2 = (joint(b) - joint(a)):length(), (joint(c) - joint(b)):length()
+    local d = to - from
+    local len = math.max(math.abs(l1 - l2) + 0.02, math.min(l1 + l2 - 0.004, d:length()))
+    local dir = d:length() > 0.001 and d:clone():normalize() or vec3(0, -1, 0)
+    local side = pole - dir * pole:dot(dir)
+    if side:length() < 0.01 then side = vec3(0, 0, 1) - dir * dir.z end
+    side = side:normalize()
+    local x = (l1 * l1 - l2 * l2 + len * len) / (2 * len)
+    local elbow = from + dir * x + side * math.sqrt(math.max(0, l1 * l1 - x * x))
+    local tip = from + dir * len
+    local r1 = G.mul(base, G.arc(G.dir(base, joint(b) - joint(a)), elbow - from))
+    local r2 = G.mul(r1, G.arc(G.dir(r1, joint(c) - joint(b)), tip - elbow))
+    put(a, r1, from); put(b, r2, elbow); put(c, r2, tip)
+    return r2, tip
+  end
+
+  local neck = follow('Nek', 'Cest', back, chest)
+  local gaze = (pose.look or mid) - neck
+  local nod = math.max(-0.5, math.min(1.1, math.atan2(-gaze.y, math.max(0.1, math.sqrt(gaze.x * gaze.x + gaze.z * gaze.z))) * 0.8))
+  local turnTo = math.max(-1, math.min(1, math.atan2(gaze.x, math.max(0.1, gaze.z))))
+  local neckRot = G.pitch((lean + nod) / 2, (yaw + turnTo) / 2)
+  put('Nek', neckRot, neck)
+  put('Head', G.pitch(nod, turnTo), follow('Head', 'Nek', neckRot, neck))
+
+  for _, s in ipairs({ 'L', 'R' }) do
+    local o = s == 'L' and 1 or -1
+    limb('Arm_' .. s, 'ForeArm_' .. s, 'HAND_' .. s, follow('Arm_' .. s, 'Cest', back, chest), s == 'L' and pose.left or pose.right, back, vec3(o * 0.8, -0.7, -0.35))
+    local down = (s == 'L') ~= (pose.lead == 'L') -- to kolano na ziemi, druga stopa z przodu; w marszu stopy na zmianę
+    local swing = math.sin(pose.step + (s == 'L' and 0 or math.pi))
+    local rise = math.max(0, math.cos(pose.step + (s == 'L' and 0 or math.pi)))
+    local stand = vec3(o * 0.13, 0.12 + rise * 0.12 * pose.stride, -0.11 + swing * 0.32 * pose.stride)
+    local kneel = down and vec3(o * 0.19, 0.17, -0.3) or vec3(o * 0.2, 0.12, 0.38)
+    local foot = stand + (kneel - stand) * k
+    foot.y = foot.y + math.sin(k * math.pi) * 0.05
+    local pole = down and vec3(o * 0.25, -1 * k, 1 - 0.75 * k) or vec3(o * 0.25, 0.4 * k, 1)
+    local _, tip = limb('Leg_' .. s, 'Shin_' .. s, 'Hill_' .. s, follow('Leg_' .. s, 'Center', hipRot, pelvis), foot, hipRot, pole)
+    put('Hill_' .. s, G.pitch(down and 1.25 * k or 0, 0), tip)
+  end
+
+  local out = {}
+  for i, b in ipairs(g.bones) do
+    local parent = b.parent and world[b.parent]
+    if world[i] then out[i] = parent and G.mul(world[i], G.inv(parent)) or world[i]
+    else world[i] = parent and G.mul(b.m, parent) or b.m end
+  end
+  g.world = world
+  return out
+end
+
+-- Droga wokół auta: kolejne punkty { x, z } z a do b omijające prostokąt o połowach hx, hz
+function L.around(a, b, hx, hz)
+  local function blocked(p, q) -- odcinek przecina prostokąt
+    local t0, t1 = 0, 1
+    for _, ax in ipairs({ { p.x, q.x - p.x, hx }, { p.z, q.z - p.z, hz } }) do
+      if math.abs(ax[2]) < 1e-6 then if math.abs(ax[1]) >= ax[3] then return false end
+      else
+        local u, v = (-ax[3] - ax[1]) / ax[2], (ax[3] - ax[1]) / ax[2]
+        t0, t1 = math.max(t0, math.min(u, v)), math.min(t1, math.max(u, v))
+      end
+    end
+    return t0 < t1 - 1e-6
+  end
+  if not blocked(a, b) then return { b } end
+  local c = {}
+  for i, k in ipairs({ { 1, 1 }, { 1, -1 }, { -1, -1 }, { -1, 1 } }) do c[i] = { x = k[1] * (hx + 0.3), z = k[2] * (hz + 0.3) } end
+  local function len(p, q) return math.sqrt((p.x - q.x) ^ 2 + (p.z - q.z) ^ 2) end
+  local best, bestL
+  for i = 1, 4 do
+    if not blocked(a, c[i]) then
+      for _, d in ipairs({ 0, 1, -1, 2, -2 }) do
+        local path, l, from = { c[i] }, len(a, c[i]), i
+        for _ = 1, math.abs(d) do local to = (from - 1 + (d > 0 and 1 or -1)) % 4 + 1; l = l + len(c[from], c[to]); path[#path + 1] = c[to]; from = to end
+        l = l + len(c[from], b) + (blocked(c[from], b) and 100 or 0)
+        if not bestL or l < bestL then best, bestL = path, l end
+      end
+    end
+  end
+  best = best or {}
+  best[#best + 1] = b
+  return best
+end
+
 if FRPR_TEST then return L end
 
 -------------------------------------------------------------------------------
@@ -702,8 +925,10 @@ local my = ac.getCar(0)
 local cw = my -- auto, przy którym teraz pracujemy: własne albo kolegi
 local cfg = L.readConfig(function(_, d) return d end)
 local lang = cfg.LANGUAGE
-local saved = ac.storage({ lang = '', vol = 1, rec = '', season = 0 }, 'frpr_')
+local saved = ac.storage({ lang = '', vol = 1, rec = '', season = 0, crew = 1 }, 'frpr_')
 local S = { loops = {}, shots = {} }     -- dźwięki
+local F = { list = {}, nuts = {}, spots = {} } -- mechanik, śruby kół i punkty na ekranie
+local G = L.G
 local N = { peers = {}, helpers = {}, queue = {}, rec = {}, labels = {}, hid = {}, jobs = {}, ctx = {}, sentMark = '0,0,0,0,0' } -- to, co wiemy o innych graczach
 
 local D = L.newDamage()           -- uszkodzenia pamiętane przez skrypt
@@ -1008,6 +1233,9 @@ local function wheelLocal(i)
   return p, p.x >= 0 and 1 or -1, width
 end
 
+-- widać mechanika, więc kamera musi patrzeć z boku
+function F.seen() return cfg.MECHANIC ~= 0 and saved.crew ~= 0 and not F.failed and not sim.isVRConnected end
+
 local partBox
 local function makeTargets(st)
   local t = {}
@@ -1016,11 +1244,7 @@ local function makeTargets(st)
     local p, s, w = wheelLocal(st.idx)
     local out = s * (w / 2 + 0.02)
     if st.id == 'nutsOff' or st.id == 'nutsOn' or st.id == 'nutSwap' then
-      local r = st.n > 1 and 0.075 or 0
-      for k = 0, st.n - 1 do
-        local a = k * 2 * math.pi / st.n
-        add(p + vec3(out, math.cos(a) * r, math.sin(a) * r))
-      end
+      for _, q in ipairs(F.nutSpots(st.idx, st.n)) do add(q) end
     elseif st.id == 'jackIn' then add(J.saddle + vec3(s * 0.9, 0, 0))
     elseif st.id == 'jackUp' or st.id == 'jackDown' then add(J.handle)
     elseif st.id == 'armOff' or st.id == 'armOn' then
@@ -1065,17 +1289,21 @@ local function eyeLocal(st)
     local p, s = wheelLocal(st.idx)
     if st.id:find('^jack') then
       local k = st.idx < 2 and -1 or 1
+      if F.seen() then return p + vec3(s * 2.9, 1.15, k * -1.35), p + vec3(s * 0.75, 0.08, k * 0.4) end
       return p + vec3(s * 2.1, 0.75, k * -0.35), p + vec3(s * 0.2, -0.05, k * 0.4)
     end
-    return p + vec3(s * 1.3, 0.5, 0.3), p
+    if not F.seen() then return p + vec3(s * 1.3, 0.5, 0.3), p end
+    return p + vec3(s * 1.75, 0.8, (st.idx < 2 and -1 or 1) * 0.85), p + vec3(s * 0.15, 0.03, (st.idx < 2 and 1 or -1) * 0.12) -- mechanik klęczy z drugiej strony
   elseif st.at == 'zone' and st.idx < 2 then
     local k = st.idx == 0 and 1 or -1
     local z = c.z + k * d.z / 2
     if st.id == 'partOff' or st.id == 'partOn' then return vec3(0.7, c.y + 1, z + k * 3), vec3(-0.75, c.y - 0.1, z) end
+    if F.seen() then return vec3(-1, c.y + 0.85, z + k * 1.9), vec3(0.1, c.y, z) end
     return vec3(0.35, c.y + 0.75, z + k * 1.7), vec3(0, c.y, z)
   elseif st.at == 'zone' then
     local _, left = wheelLocal(0)
     local s = st.idx == 2 and left or -left
+    if F.seen() then return vec3(s * (d.x / 2 + 1.8), c.y + 0.8, -0.95), vec3(s * d.x / 2, c.y, 0.08) end
     return vec3(s * (d.x / 2 + 1.7), c.y + 0.7, 0), vec3(s * d.x / 2, c.y, 0)
   end
   if st.at == 'wing' or st.at == 'glass' then
@@ -1342,9 +1570,11 @@ local function takeWheelOff(i)
     local _, s, width = wheelLocal(i)
     local out, fwd = carDir(s, 0, 0), carDir(0, 0, 1)
     local hub = cw.wheels[i].position:clone()
-    local rest = hub + out * 0.75 - fwd * 1.0
+    local rest = hub + out * 0.75 - fwd * (i < 2 and 1 or -1) * 1.0
     rest.y = groundY() + width / 2 + 0.01
     local w = { nodes = {}, hub = hub, out = out, pull = 0.4, rest = rest, axis = fwd, angle = math.pi / 2, t = 0, dir = 1 }
+    local grip = (cw.wheels[i].tyreRadius and cw.wheels[i].tyreRadius > 0.1 and cw.wheels[i].tyreRadius or 0.32) * 0.95
+    w.hold = { hub + out * (width * 0.3) + fwd * grip, hub + out * (width * 0.3) - fwd * grip }
     if mat4x4.rotation(w.angle, w.axis):transformVector(out).y < 0 then w.angle = -w.angle end -- felgą do góry
     w.onBack = function() dropLoose(i); dropLoose('armNew' .. i); setPart(i, true) end
     loose[i] = w
@@ -1377,6 +1607,8 @@ local function takePartOff(id)
     local rest = hub + carDir(0, 0, k) * (bumper and 0.35 or 0) + carDir(1, 0, 0) * ((bumper and -1 or 1) * (d.x / 2 + (b.x1 - b.x0) / 2 + 0.25))
     rest.y = hub.y - (cw.bodyTransform:transformPoint(vec3(0, b.y0, (b.z0 + b.z1) / 2)).y - groundY()) + 0.01
     local w = { nodes = {}, hub = hub, out = out, pull = 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
+    local half = carDir(1, 0, 0) * math.min(0.42, (b.x1 - b.x0) * 0.32)
+    w.hold = { hub + half + out * 0.04, hub - half + out * 0.04 }
     w.onBack = function() dropLoose(id); setPart(id, true) end
     loose[id] = w
     if cut then
@@ -1455,14 +1687,15 @@ local function makeArms(i)
     local hub = world(joint)
     local function build(id, paths, color, along, t)
       local list, idx = L.tubes(paths, 0.017)
-      local rest = hub + out * 0.4 + fwd * along
+      local rest = hub + out * (t > 0 and 0.45 or 0.95) + fwd * along
       rest.y = groundY() + 0.03
       local w = { nodes = {}, hub = hub, out = out, pull = 0.25, rest = rest, axis = vec3(0, 1, 0), angle = 0.5, t = t, dir = t > 0 and 1 or 0 }
+      w.hold = { hub + fwd * 0.12, hub - fwd * 0.12 }
       loose[id] = w
       addShape(w, id, material, list, idx, color)
       moveLoose(w)
     end
-    build('armOld' .. i, { { mount[1], mid[1] + vec3(0, 0.08, 0.05), joint }, { mount[2], mid[2] + vec3(s * 0.04, -0.06, 0.06), joint } }, rgbm(0.28, 0.16, 0.1, 1), 0.5, 0)
+    build('armOld' .. i, { { mount[1], mid[1] + vec3(0, 0.08, 0.05), joint }, { mount[2], mid[2] + vec3(s * 0.04, -0.06, 0.06), joint } }, rgbm(0.28, 0.16, 0.1, 1), 0.1, 0)
     build('armNew' .. i, { { mount[1], mid[1], joint }, { mount[2], mid[2], joint }, { mid[1], mid[2] } }, rgbm(0.75, 0.77, 0.8, 1), -0.08, 1)
   end)
   if not ok then log('arm failed: ' .. tostring(err)); dropLoose('armOld' .. i); dropLoose('armNew' .. i) end
@@ -1899,6 +2132,7 @@ end
 -- 5. Kamera
 -------------------------------------------------------------------------------
 
+local PW, PH, MH = 760, 200, 372 -- szerokość, wysokość panelu i wysokość listy prac
 local cam, camPos, camLook, camShare, camStep = nil, nil, nil, 0, nil
 
 local function updateCamera(dt)
@@ -1938,6 +2172,496 @@ local function updateCamera(dt)
   cam.transform.look = camLook
   cam.transform.up = vec3(0, 1, 0)
   cam.ownShare = camShare
+end
+
+-------------------------------------------------------------------------------
+-- 5b. Mechanik: model z gry (content/objects3D), kości ustawia skrypt
+-------------------------------------------------------------------------------
+
+function F.mat(m) return mat4x4(vec4(m[1], m[2], m[3], 0), vec4(m[4], m[5], m[6], 0), vec4(m[7], m[8], m[9], 0), vec4(m[10], m[11], m[12], 1)) end
+function F.read(raw)
+  local a, b, c, d = raw.row1, raw.row2, raw.row3, raw.row4
+  return { a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z }
+end
+F.AWAY = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -200, 0 }
+F.GUN = { tip = vec3(0, 0.153, 0.23), left = vec3(0.027, 0.054, -0.088), right = vec3(-0.147, 0.177, 0.016) } -- w układzie pistoletu z modelu
+
+function F.drop(key)
+  local f = F.list[key]
+  F.list[key] = nil
+  if not f then return end
+  f.dead = true
+  for _, w in pairs(f.tools) do for _, n in ipairs(w.nodes) do n.node:dispose() end end
+  if f.root then f.root:dispose() end
+end
+
+-- Klucze: gniazdo wzdłuż z, rękojeść wzdłuż y
+function F.makeTools(f)
+  local m = F.material or getPart(0).main[1]
+  if not m then return end
+  F.material = m
+  local steel, dark, red = rgbm(0.55, 0.57, 0.6, 1), rgbm(0.05, 0.05, 0.05, 1), rgbm(0.6, 0.04, 0.02, 1)
+  local function rod(w, id, a, b, r, color) local v, n = L.tubes({ { a, b } }, r); addShape(w, id, m, v, n, color) end
+  for id, t in pairs({ wrench = { 0.36, steel }, torque = { 0.5, red } }) do
+    local w = { nodes = {}, len = t[1] }
+    f.tools[id] = w
+    rod(w, id, vec3(0, 0, -0.012), vec3(0, 0, 0.075), 0.0155, steel)
+    rod(w, id, vec3(0, -0.03, 0.075), vec3(0, t[1] * 0.68, 0.075), id == 'torque' and 0.013 or 0.0095, steel)
+    rod(w, id, vec3(0, t[1] * 0.66, 0.075), vec3(0, t[1], 0.075), 0.0165, id == 'torque' and t[2] or dark)
+  end
+end
+
+function F.get(key)
+  local f = F.list[key]
+  if f or F.failed then return f end
+  f = { tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key }
+  F.list[key] = f
+  local ok, err = pcall(function()
+    F.makeTools(f)
+    f.root = ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
+    f.root:getTransformationRaw():set(F.mat(F.AWAY))
+    f.root:loadKN5Async(ac.getFolder(ac.FolderID.Root) .. '/content/objects3D/pitcrewtyre.kn5', function(e, loaded)
+      if f.dead then return end
+      local fine, why = pcall(function()
+        if not loaded then error(e or 'no model') end
+        local bones, refs = {}, {}
+        local function walk(ref, parent)
+          local raw = ref:getTransformationRaw()
+          if not raw then return end -- siatka, nie węzeł
+          bones[#bones + 1] = { name = ref:name(), parent = parent, m = F.read(raw) }
+          local me = #bones
+          refs[me] = ref
+          local kids = ref:getChildren()
+          for i = 1, kids:size() do walk(kids:at(i), me) end
+        end
+        walk(loaded, nil)
+        local rig, missing = G.rig(bones)
+        if not rig then error('bone ' .. tostring(missing) .. ' not found among ' .. #bones) end
+        f.rig, f.refs = rig, refs
+        log('mechanic ' .. key .. ': ' .. #bones .. ' bones')
+      end)
+      if not fine then F.failed = true; log('mechanic failed: ' .. tostring(why)); F.drop(key) end
+    end)
+  end)
+  if not ok then F.failed = true; log('mechanic failed: ' .. tostring(err)); F.drop(key); return nil end
+  return f
+end
+
+function F.axes(node) -- początek i osie węzła w układzie auta
+  local raw = node:getWorldTransformationRaw():clone()
+  local function toCar(p) return cw.worldToLocal:transformPoint(raw:transformPoint(p)) end
+  local o = toCar(vec3(0, 0, 0))
+  return o, toCar(vec3(1, 0, 0)) - o, toCar(vec3(0, 1, 0)) - o, toCar(vec3(0, 0, 1)) - o
+end
+
+function F.hubs() -- śruby kół auta, przy którym pracujemy: { n, [koło] = położenia względem piasty }
+  local key = cw.index
+  if F.nuts[key] then return F.nuts[key] end
+  local h = { n = L.nutsFor(cfg.NUTS_CARS, ac.getCarID and ac.getCarID(key) or '') }
+  F.nuts[key] = h
+  local from = h.n and 'config'
+  for i = 0, 3 do
+    local ok, err = pcall(function()
+      local p, s = wheelLocal(i)
+      local list = {}
+      for _, ref in ipairs(getPart(i).main) do
+        local verts, inds = ref:getVertices(), ref:getIndices()
+        if verts and inds and inds:size() < 90000 then
+          local xs, ys, zs = carVerts(ref, verts)
+          local count = verts:size()
+          for v = 0, count - 1 do xs[v], ys[v], zs[v] = (xs[v] - p.x) * s, ys[v] - p.y, zs[v] - p.z end
+          for _, x in ipairs(L.islands(xs, ys, zs, count, inds.raw, inds:size())) do list[#list + 1] = x end
+        end
+      end
+      local n, spots = L.hubNuts(list)
+      if n and not h.n then h.n, from = n, 'model' end
+      if n and n == h.n then
+        -- koło po jeździe stoi inaczej, więc śruby zapamiętujemy w układzie samego koła
+        local node = getPart(i).main[1]:getParent()
+        local o, ex, ey, ez = F.axes(node)
+        for _, q in ipairs(spots) do
+          local d = p + vec3(s * q.x, q.y, q.z) - o
+          q.a, q.b, q.c = d:dot(ex) / ex:dot(ex), d:dot(ey) / ey:dot(ey), d:dot(ez) / ez:dot(ez)
+        end
+        spots.node = node
+        h[i] = spots
+      end
+    end)
+    if not ok then log('nuts of wheel ' .. i .. ': ' .. tostring(err)) end
+  end
+  if not h.n then
+    h.n, from = cw.isOpenWheeler and 1 or cfg.NUTS, cw.isOpenWheeler and 'open wheeler' or 'default'
+  end
+  log('wheel nuts: ' .. h.n .. ' (' .. from .. ')')
+  return h
+end
+
+function F.cfg() return setmetatable({ NUTS = F.hubs().n }, { __index = cfg }) end -- ustawienia dla auta, przy którym pracujemy
+
+function F.nutSpots(i, n) -- miejsca śrub w układzie auta
+  local p, s, w = wheelLocal(i)
+  local h, r = F.hubs(), {}
+  if h[i] and #h[i] == h.n then
+    local ok = pcall(function()
+      local o, ex, ey, ez = F.axes(h[i].node)
+      for k = 1, math.min(n, h.n) do local q = h[i][k]; r[k] = o + ex * q.a + ey * q.b + ez * q.c + vec3(s * 0.012, 0, 0) end
+    end)
+    if ok and #r > 0 and r[1]:distance(p) < 0.4 then return r end
+    r = {}
+  end
+  local rad = h.n > 1 and 0.055 or 0
+  for k = 0, n - 1 do local a = k * 2 * math.pi / math.max(n, h.n); r[k + 1] = p + vec3(s * (w / 2 + 0.02), math.cos(a) * rad, math.sin(a) * rad) end
+  return r
+end
+
+-- Punkt pracy przy cudzym aucie albo u kolegi: bez dokładnego celu, z tego, co wiadomo o kroku
+function F.point(st, now2)
+  local c, d = cw.aabbCenter, cw.aabbSize
+  local turn = math.floor(now2 / 1.2)
+  if st.at == 'wheel' then
+    local p, s, w = wheelLocal(st.idx)
+    if st.id == 'nutsOff' or st.id == 'nutsOn' or st.id == 'nutSwap' then local k = turn % 5 * 2 * math.pi / 5; return p + vec3(s * (w / 2 + 0.02), math.cos(k) * 0.055, math.sin(k) * 0.055) end
+    if st.id == 'armOff' or st.id == 'armOn' then return p + vec3(-s * 0.23, -0.1, turn % 2 == 0 and 0.17 or -0.17) end
+    return p + vec3(s * (w / 2), 0, 0)
+  elseif st.at == 'zone' and st.idx < 2 then return vec3((turn % 4 - 1.5) * 0.24 * d.x, c.y, c.z + (st.idx == 0 and 1 or -1) * (d.z / 2 - 0.1))
+  elseif st.at == 'zone' then
+    local _, left = wheelLocal(0)
+    return vec3((st.idx == 2 and left or -left) * d.x / 2, c.y, (turn % 4 - 1.5) * 0.3)
+  elseif st.at == 'wing' then return vec3((turn % 2 == 0 and -0.3 or 0.3) * d.x, c.y + d.y * 0.3, c.z - d.z / 2 + 0.2)
+  elseif st.at == 'glass' then return vec3((turn % 2 == 0 and 0.35 or 0.25) * d.x, c.y + d.y * 0.25, c.z + 0.12 * d.z)
+  elseif st.at == 'fuel' then
+    local _, left = wheelLocal(0)
+    local p = wheelLocal(2)
+    return vec3((tostring(cfg.FUEL_SIDE):upper() == 'L' and left or -left) * (math.abs(p.x) + 0.1), p.y + 0.45, p.z + 0.05)
+  end
+  local back = cw.enginePosition == 2 or cw.enginePosition == 3
+  return vec3(0, c.y + d.y * 0.2, c.z + (back and -0.3 or 0.3) * d.z)
+end
+
+-- Co robi mechanik: gdzie stoi (układ auta), czym i za co trzyma (układ świata)
+-- t = cel w układzie auta, act = praca trwa, prog 0-1, jk = podnośnik, own = części zdjęte z tego auta leżą u nas
+function F.plan(st, t, act, prog, jk, own)
+  local c, d = cw.aabbCenter, cw.aabbSize
+  local j = { x = t.x, z = t.z, look = t, act = act, prog = prog, kneel = 1 }
+  local id, key = st.id, st.at == 'zone' and 'z' .. st.idx or st.at == 'wheel' and st.idx or st.at
+  local function grab(a, b) j.left, j.right = world(a), world(b) end
+  if st.at == 'wheel' then
+    local p, s, w = wheelLocal(st.idx)
+    local f = st.idx < 2 and 1 or -1 -- podnośnik stoi od strony środka auta, mechanik z drugiej
+    local rad = cw.wheels[st.idx].tyreRadius and cw.wheels[st.idx].tyreRadius > 0.1 and cw.wheels[st.idx].tyreRadius or 0.32
+    j.x, j.z, j.look = p.x + s * 0.56, p.z + f * 0.54, p
+    j.lead = s * f > 0 and 'L' or 'R' -- kolano z przodu ma nie zasłaniać kamery
+    if id:find('^jack') then
+      local h = vec3(p.x + s * 0.84, p.y - rad + 0.62, p.z - f * (rad + 0.24))
+      local n = jk and jk.sign and jk.nodes[#jk.nodes]
+      if n then
+        local raw = n.node:getTransformationRaw()
+        j.left, j.right = raw:transformPoint(h + vec3(0, 0, 0.08)), raw:transformPoint(h - vec3(0, 0, 0.08))
+        h = cw.worldToLocal:transformPoint((j.left + j.right) * 0.5)
+      else grab(h + vec3(0, 0, 0.08), h - vec3(0, 0, 0.08)) end
+      j.x, j.z, j.look = math.max(math.abs(h.x), math.abs(p.x) + 0.6) * s + s * 0.42, h.z, vec3(p.x, p.y, h.z)
+    elseif id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap' or id == 'armOff' or id == 'armOn' then
+      j.tool = id == 'nutsOn' and 'torque' or F.hubs().n == 1 and id ~= 'armOff' and id ~= 'armOn' and 'gun' or 'wrench'
+      j.nut, j.n = t, vec3(s, 0, 0)
+    elseif id == 'armOut' or id == 'armIn' then grab(t + vec3(0, 0, 0.12), t - vec3(0, 0, 0.12)); key = id == 'armOut' and 'armOld' .. st.idx or 'armNew' .. st.idx
+    else grab(p + vec3(s * w * 0.3, 0.05, rad * 0.95), p + vec3(s * w * 0.3, 0.05, -rad * 0.95)) end
+  elseif st.at == 'zone' then
+    local front = st.idx < 2
+    local k = front and (st.idx == 0 and 1 or -1) or t.x > 0 and 1 or -1
+    if front then j.x, j.z = t.x + 0.42, c.z + k * (d.z / 2 + 0.36) else j.x, j.z = k * (d.x / 2 + 0.42), t.z + 0.42 end
+    local n = front and vec3(0, 0, k) or vec3(k, 0, 0)
+    if id == 'boltsOff' or id == 'boltsOn' then
+      if st.tapeNow then
+        local r = math.sin(now * 5) * 0.16
+        grab(t + n * 0.03 + (front and vec3(r, 0, 0) or vec3(0, 0, r)), t + n * 0.03 + (front and vec3(0.2, 0.05, 0) or vec3(0, 0.05, 0.2)))
+      else j.tool, j.nut, j.n = 'wrench', t, n end
+    elseif id == 'panel' then
+      local r = act and math.abs(math.sin(now * 9)) * 0.12 or 0.05
+      grab(t + n * r, t + (front and vec3(0.25, 0, 0) or vec3(0, 0, 0.25)))
+    else grab(vec3(-0.3 * d.x, c.y, t.z + k * 0.03), vec3(0.3 * d.x, c.y, t.z + k * 0.03)); j.x = 0 end
+  elseif st.at == 'wing' then
+    j.x, j.z, j.kneel = t.x - 0.35, c.z - d.z / 2 - 0.32, 0
+    if id == 'wingOff' or id == 'wingOn' then j.tool, j.nut, j.n = 'wrench', t, vec3(0, 1, 0)
+    else j.x = 0; grab(t + vec3(-0.35, 0, -0.05), t + vec3(0.35, 0, -0.05)) end
+  elseif st.at == 'glass' then
+    local s = t.x < -0.1 and -1 or 1
+    j.x, j.z, j.kneel = s * (d.x / 2 + 0.3), t.z + 0.05, 0
+    local r = act and math.sin(now * 6) * 0.06 or 0
+    grab(t + vec3(s * 0.02, 0.03, r), t + vec3(s * 0.14, 0.02, r + 0.16))
+  elseif st.at == 'fuel' then
+    local s = t.x > 0 and 1 or -1
+    j.x, j.z, j.kneel = t.x + s * 0.78, t.z - 0.25, 0
+    if id == 'fuel' then grab(t + vec3(s * 0.34, 0.37, 0.07), t + vec3(s * 0.34, 0.37, -0.07)) else grab(t + vec3(s * 0.05, 0, 0.02), t + vec3(s * 0.06, -0.12, -0.2)) end
+  else
+    j.x, j.z, j.kneel = 0.25, c.z + (t.z > c.z and 1 or -1) * (d.z / 2 + 0.28), 0
+    j.z = t.z + (t.z > c.z and 1 or -1) * math.min(0.95, math.abs(j.z - t.z))
+    local r = act and math.sin(now * 7) * 0.08 or 0
+    grab(t + vec3(-0.18 + r, 0.04, 0.1), t + vec3(0.22, 0.04, 0.1 - r))
+  end
+  -- część w drodze albo leżąca obok: dłonie trzymają ją tam, gdzie teraz jest
+  local w = own and loose[key]
+  if own and not (w and w.hold and w.dir ~= 0 and w.t > 0 and w.t < 1) and st.at == 'wheel' then
+    for _, k in ipairs({ st.idx, 'armOld' .. st.idx, 'armNew' .. st.idx }) do local x = loose[k]; if x and x.hold and x.dir ~= 0 and x.t > 0 and x.t < 1 then w = x end end
+  end
+  if w and w.hold and (w.t > 0 and w.t < 1 and w.dir ~= 0 or (id == 'wheelOn' or id == 'partOn' or id == 'wingIn' or id == 'glassIn' or id == 'armIn') and w.dir >= 0) then
+    local m = pieceMatrix(w, w.t)
+    j.left, j.right, j.tool = m:transformPoint(w.hold[1]), m:transformPoint(w.hold[2]), nil
+    local q = cw.worldToLocal:transformPoint((j.left + j.right) * 0.5)
+    j.look = q
+    if st.at == 'zone' then j.x, j.z = q.x, q.z + (st.idx == 0 and 1 or -1) * 0.5
+    elseif st.at == 'wing' then j.x, j.z = q.x, math.min(q.z - 0.45, c.z - d.z / 2 - 0.3)
+    elseif st.at == 'glass' then j.x, j.z = math.max(d.x / 2 + 0.3, q.x + 0.4), q.z + 0.1 end
+    j.kneel = q.y > 0.75 and 0 or 1
+  end
+  return j
+end
+
+function F.update(f, j, dt, hideBody)
+  f.t = f.t + dt
+  local ground, d = F.ground(), cw.aabbSize
+  local c = cw.aabbCenter
+  if not f.x then f.x, f.z = j.x + (j.x > c.x and 0.5 or -0.5), j.z; f.yaw = math.atan2(j.look.x - f.x, j.look.z - f.z) end
+  -- dojście na miejsce, naokoło auta
+  local a = { x = f.x - c.x, z = f.z - c.z }
+  local goal = L.around(a, { x = j.x - c.x, z = j.z - c.z }, d.x / 2 + 0.12, d.z / 2 + 0.12)
+  local all = 0
+  do local q = a; for _, g in ipairs(goal) do all = all + math.sqrt((g.x - q.x) ^ 2 + (g.z - q.z) ^ 2); q = g end end
+  local far = all > (f.walking and 0.12 or 0.7)
+  f.walking = far
+  local speed = math.max(0.5, math.min(4.5, all * 2.4)) * (far and math.max(0.15, 1 - f.kneel * 1.3) or 1)
+  local dx, dz = goal[1].x - a.x, goal[1].z - a.z
+  local len = math.sqrt(dx * dx + dz * dz)
+  local go = math.min(len, speed * dt)
+  if len > 0.0005 then f.x, f.z = f.x + dx / len * go, f.z + dz / len * go end
+  f.pace = (f.pace or 0) + ((dt > 0 and go / dt or 0) - (f.pace or 0)) * (1 - math.exp(-10 * dt))
+  f.step = f.step + go * 4.6
+  local want = far and len > 0.05 and math.atan2(dx, dz) or math.atan2(j.look.x - f.x, j.look.z - f.z)
+  local off = (want - f.yaw + math.pi) % (2 * math.pi) - math.pi
+  f.yaw = f.yaw + off * (1 - math.exp(-9 * dt))
+  local kneel = far and 0 or j.kneel
+  f.kneel = f.kneel + math.max(-dt * 3.4, math.min(dt * 3.4, kneel - f.kneel))
+
+  local ahead = carDir(math.sin(f.yaw), 0, math.cos(f.yaw))
+  ahead = vec3(ahead.x, 0, ahead.z):normalize()
+  local at = world(vec3(f.x, 0, f.z))
+  local up = vec3(0, 1, 0)
+  local root = G.rows(G.cross(up, ahead), up, ahead, vec3(at.x, ground, at.z))
+  local back = G.inv(root)
+
+  -- narzędzie i dłonie
+  local k = 1 - math.exp(-16 * dt)
+  local tool, m = j.tool, nil
+  local hl, hr
+  local walkArm = math.sin(f.step) * 0.16 * math.min(1, f.pace)
+  if far then
+    hl, hr = G.point(root, vec3(0.3, 0.9, 0.05 - walkArm)), G.point(root, vec3(-0.3, 0.9, 0.05 + walkArm))
+    f.nut = nil
+  end
+  if tool then
+    local n = carDir(j.n.x, j.n.y, j.n.z)
+    if not far then
+      local nut = world(j.nut)
+      f.nut = f.nut and f.nut + (nut - f.nut) * k or nut
+      nut = f.nut
+      local body = G.point(root, vec3(0, 0.95 - f.kneel * 0.25, 0.1))
+      if tool == 'gun' then
+        nut = nut + n * (j.act and 0.003 * math.sin(f.t * 70) or 0)
+        local r = G.frame(n * -1, up)
+        local o = nut - G.dir(r, F.GUN.tip)
+        m = { r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], o.x, o.y, o.z }
+        hl, hr = G.point(m, F.GUN.left), G.point(m, F.GUN.right)
+      else
+        local arm = (body - nut):normalize() * 0.55 + up -- rękojeść do góry, żeby było ją widać zza ręki
+        arm = arm - n * arm:dot(n)
+        if arm:length() < 0.05 then arm = ahead * -1 end
+        arm = arm:normalize()
+        local swing = 0
+        if j.act then swing = tool == 'torque' and 1.5 * math.min(1, j.prog or 0) - 0.5 or 0.42 * math.sin(f.t * 11) elseif tool == 'torque' then swing = -0.5 end
+        f.swing = (f.swing or 0) + (swing - (f.swing or 0)) * (1 - math.exp(-20 * dt))
+        local y = arm * math.cos(f.swing) + G.cross(n, arm) * math.sin(f.swing)
+        m = G.rows(G.cross(y, n), y, n, nut)
+        local length = f.tools[tool] and f.tools[tool].len or 0.36
+        local function wrist(p) return p + (body - p):normalize() * 0.07 end
+        hr, hl = wrist(nut + n * 0.075 + y * (length * 0.84)), wrist(nut + n * 0.11)
+      end
+    end
+  elseif not far then hl, hr = j.left, j.right end
+  -- żeby ręce się nie krzyżowały
+  hl, hr = G.point(back, hl), G.point(back, hr)
+  if tool ~= 'gun' and not far then
+    if hl.x < hr.x - (f.swap and -0.06 or 0.06) then f.swap = true elseif hl.x > hr.x + 0.06 then f.swap = false end
+    if f.swap then hl, hr = hr, hl end
+  end
+  f.hl, f.hr = f.hl and f.hl + (hl - f.hl) * k or hl, f.hr and f.hr + (hr - f.hr) * k or hr
+  if tool and far then -- niesie narzędzie w prawej ręce
+    local h = G.point(root, f.hr)
+    if tool == 'gun' then
+      m = { root[1], root[2], root[3], root[4], root[5], root[6], root[7], root[8], root[9], 0, 0, 0 }
+      local o = h - G.dir(m, vec3(0.027, 0.0, -0.05))
+      m[10], m[11], m[12] = o.x, o.y, o.z
+    else
+      local y = G.dir(root, vec3(0, -0.5, 0.86)) * -1
+      local n = G.dir(root, vec3(1, 0, 0))
+      m = G.rows(G.cross(y, n), y, n, h + y * (-(f.tools[tool] and f.tools[tool].len or 0.36) * 0.84) - n * 0.075)
+    end
+  end
+  for id, w in pairs(f.tools) do
+    local x = id == tool and m or F.AWAY
+    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(x)) end
+  end
+  if not f.rig then return end
+  if hideBody then f.root:getTransformationRaw():set(F.mat(F.AWAY)); return end
+  f.root:getTransformationRaw():set(F.mat(root))
+  if f.kneel < 0.1 or not f.lead then f.lead = j.lead or 'R' end
+  local pose = { lead = f.lead, kneel = f.kneel * f.kneel * (3 - 2 * f.kneel), step = f.step, stride = math.min(1, f.pace / 1.2), left = f.hl, right = f.hr,
+    look = far and vec3(0, 1.4, 2) or G.point(back, tool and m and vec3(m[10], m[11], m[12]) or (G.point(root, f.hl) + G.point(root, f.hr)) * 0.5) }
+  local set = G.solve(f.rig, pose)
+  local gun = f.rig.at.AIRGUN
+  if gun then
+    local parent = f.rig.world[f.rig.bones[gun].parent]
+    set[gun] = tool == 'gun' and m and G.mul(G.mul(m, back), G.inv(parent)) or F.AWAY
+  end
+  for i, x in pairs(set) do f.refs[i]:getTransformationRaw():set(F.mat(x)) end
+  f.pose = pose
+end
+
+function F.ground() -- ziemia pod autem, przy którym stoi mechanik
+  if R and R.ground and cw.index == (R.remote or 0) then return R.ground end
+  return groundY()
+end
+
+-- Wszyscy widoczni mechanicy: ja, koledzy przy moim aucie i naprawy innych graczy
+function F.frame(dt)
+  local keep = {}
+  if cfg.MECHANIC ~= 0 and saved.crew ~= 0 and not F.failed then
+    if R and R.step and R.step.kind ~= 'wait' then
+      local f = F.get('me')
+      if f then
+        keep.me = true
+        local t = R.targets[R.sel]
+        R.step.tapeNow = t.tape
+        F.update(f, F.plan(R.step, t.p, R.started, t.prog, J, true), dt, sim.isVRConnected)
+      end
+    elseif R and F.list.me then keep.me = true; F.list.me.hl = nil; F.rest(F.list.me) end
+    if R then
+      for n, m in pairs(R.mates) do
+        local st = R.steps[m.at]
+        local f = st and F.get('mate' .. n)
+        if f then keep['mate' .. n] = true; F.update(f, F.plan(st, F.point(st, now - m.t0), true, (now * 0.4) % 1, m.jack, true), dt) end
+      end
+    end
+    if cfg.SHOW_OTHERS ~= 0 then
+      local eye, shown = sim.isVRConnected and sim.headsetPosition or sim.cameraPosition, 0
+      for i, p in pairs(N.peers) do
+        local c = ac.getCar(i)
+        if p.state == 1 and shown < 3 and c and c.position:distance(eye) < 45 and not (R and R.remote == i) and L.STEPS[p.step] then
+          shown = shown + 1
+          local f = F.get('peer' .. i)
+          if f then
+            keep['peer' .. i] = true
+            local was = cw
+            cw = c -- tylko położenie auta, bez zmiany części
+            local ok, err = pcall(function()
+              local st = { id = L.STEPS[p.step], idx = p.idx, at = p.step <= 12 and 'wheel' or p.step <= 17 and 'zone' or p.step <= 21 and 'wing' or p.step <= 25 and 'glass' or p.step == 26 and 'engine' or 'fuel' }
+              F.update(f, F.plan(st, F.point(st, now), p.act, (now * 0.4) % 1, nil, false), dt)
+            end)
+            cw = was
+            if not ok then F.failed = true; log('mechanic of others failed: ' .. tostring(err)) end
+          end
+        end
+      end
+    end
+  end
+  for key in pairs(F.list) do if not keep[key] then F.drop(key) end end
+end
+
+function F.rest(f) -- praca u kolegów trwa, mój mechanik znika do następnej
+  if f.root then f.root:getTransformationRaw():set(F.mat(F.AWAY)) end
+  for _, w in pairs(f.tools) do for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(F.AWAY)) end end
+end
+
+-- Trzy monitory: punkty rysowane na ekranie i podgląd śrub obok panelu ------------------------------------
+
+function F.wide()
+  return not sim.isVRConnected and (sim.isTripleMode or sim.windowWidth / math.max(1, sim.windowHeight) > 3)
+end
+
+-- Miejsce punktu na ekranie w pikselach. Gra ma kilka sposobów liczenia, a na trzech monitorach nie każdy jest dobry,
+-- więc sprawdzamy wynik odwrotnie: promień z tego miejsca ekranu musi trafić w ten punkt.
+function F.project(p)
+  local w, h = sim.windowWidth, sim.windowHeight
+  local function good(v)
+    if not v or v.x ~= v.x or math.abs(v.x) > 1e5 or math.abs(v.y) > 1e5 then return nil end
+    if v.x < 0 or v.y < 0 or v.x > w or v.y > h then return nil end
+    if render.createPointRay(v):sphere(p, 0.07) < 0 then return nil end
+    return v
+  end
+  local ways = {
+    function() return ui.projectPoint(p, false) end,
+    function() local v = render.projectPoint(p, render.ProjectFace.Screen); return vec2(v.x * w, v.y * h) end,
+    function()
+      local v, q = render.projectPoint(p, render.ProjectFace.Center), ac.getTripleConfiguration().screens[1]
+      return vec2((q.xFrom + v.x * (q.xTo - q.xFrom)) * w, v.y * h)
+    end,
+  }
+  for k = 1, #ways do
+    local n = ((F.way or 1) + k - 2) % #ways + 1
+    local ok, v = pcall(function() return good(ways[n]()) end)
+    if ok and v then
+      if F.way ~= n then F.way = n; log('screen points: way ' .. n) end
+      return v
+    end
+  end
+end
+
+function F.color(i, t) return t.done and (t.bad and RED or GREEN) or i == R.sel and YELLOW or t.tape and rgbm(0.5, 0.75, 1, 1) or WHITE end
+
+function F.dot(x, y, r, i, t)
+  ui.drawCircleFilled(vec2(x, y), r + 3, rgbm(0.05, 0.05, 0.06, 0.9), 24)
+  ui.drawCircle(vec2(x, y), r, F.color(i, t), 24, i == R.sel and 5 or 3)
+  if t.prog > 0 then
+    local c = t.bad and RED or GREEN
+    if R.step.kind == 'torque' and not t.done then c = t.nm < L.NM_OK and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
+    ui.drawCircleFilled(vec2(x, y), (r - 4) * math.sqrt(math.min(1, t.prog)), c, 24)
+  end
+  F.spots[#F.spots + 1] = { x = x, y = y, r = r + 6, i = i }
+end
+
+function F.screen(o, k, scale) -- o, k: położenie i skala panelu
+  F.spots = {}
+  if not F.wide() or not R or R.step.kind == 'wait' then return end
+  F.onScreen = 0
+  for i, t in ipairs(R.targets) do
+    local v = F.project(world(t.p))
+    if v then F.onScreen = F.onScreen + 1; F.dot(v.x / scale, v.y / scale, i == R.sel and 15 or 11, i, t) end
+  end
+  if #R.targets < 2 then return end
+  -- podgląd: ten sam układ śrub, zawsze widoczny
+  local e, c = eyeLocal(R.step)
+  local look = (c - e):normalize()
+  local side = G.cross(vec3(0, 1, 0), look):normalize()
+  local up = G.cross(look, side)
+  local x0, x1, y0, y1, q = 99, -99, 99, -99, {}
+  for i, t in ipairs(R.targets) do
+    local x, y = t.p:dot(side), t.p:dot(up)
+    q[i], x0, x1, y0, y1 = { x, y }, math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
+  end
+  local fit = 58 / math.max(0.001, (x1 - x0) / 2, (y1 - y0) / 2)
+  local w = 170 * k
+  local a = vec2(o.x + (PW + 12) * k, o.y + PH * k - w)
+  ui.drawRectFilled(a, vec2(a.x + w, a.y + w), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
+  for i, t in ipairs(R.targets) do
+    F.dot(a.x + w / 2 + (q[i][1] - (x0 + x1) / 2) * fit * k, a.y + w / 2 - (q[i][2] - (y0 + y1) / 2) * fit * k, (i == R.sel and 14 or 11) * k, i, t)
+  end
+end
+
+function F.mouse() -- punkt pod kursorem na ekranie albo w podglądzie
+  if not F.wide() or not I.ui.mousePos then return nil end
+  local m = I.ui.mousePos
+  for n = #F.spots, 1, -1 do
+    local s = F.spots[n]
+    if (m.x - s.x) ^ 2 + (m.y - s.y) ^ 2 < s.r * s.r and R.targets[s.i] and not R.targets[s.i].done then return s.i end
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -2053,7 +2777,7 @@ local function stopRepair(apply)
 end
 
 local function startRepair(plan)
-  local steps = L.buildSteps(D, cfg, plan, hasPart, strip, my.compoundIndex)
+  local steps = L.buildSteps(D, F.cfg(), plan, hasPart, strip, my.compoundIndex)
   model = nil -- panele przeliczone, pamięć do zwolnienia
   if #steps == 0 then return end
   R = { steps = L.tagJobs(steps), t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {} }
@@ -2092,7 +2816,7 @@ local function applyStep(st, bad, torn)
       R.fix.tyre[i] = st.tyre
     end
   elseif id == 'nutsOn' then
-    risk[i], strip[i], riskM[i] = bad, torn, 0
+    risk[i], strip[i], riskM[i] = bad > 0 and F.hubs().n == 1 and 3 or bad, torn, 0 -- jedna centralna śruba trzyma całe koło
     risk.told = nil
     setGrip(i, 0)
   elseif id == 'boltsOn' then
@@ -2261,6 +2985,7 @@ local function pointSelect()
       local d = ray:sphere(world(t.p), 0.05)
       if not t.done and d >= 0 and d < bestD then I.hover, bestD = i, d end
     end
+    I.hover = F.mouse() or I.hover
     local m = I.ui.mouseDelta
     if I.hover and (math.abs(m.x) + math.abs(m.y) > 0 or I.ui.isMouseLeftKeyDown) then
       R.sel, dev = I.hover, 'mouse'
@@ -2427,7 +3152,7 @@ local function startTask(i, g)
   local job = L.decodeJobs(N.jobs[i])[g]
   focus(ac.getCar(i))
   if job.kind == 'G' then findGlass() end
-  local steps = L.taskSteps(job, cfg, hasPart)
+  local steps = L.taskSteps(job, F.cfg(), hasPart)
   model = nil
   R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {}, remote = i, gid = g, groups = L.groups(steps) }
   note = nil
@@ -2505,7 +3230,7 @@ end
 -- Czas całości i ile dokłada każda pozycja
 local function countTimes()
   local plan = M.plan
-  local function total() return L.estimate(L.buildSteps(D, cfg, plan, hasPart, strip, my.compoundIndex), cfg) end
+  local function total() return L.estimate(L.buildSteps(D, F.cfg(), plan, hasPart, strip, my.compoundIndex), cfg) end
   M.total = total()
   for _, r in ipairs(M.rows) do
     if r.fuel then r.time = plan.fuel > 0 and plan.fuel / cfg.FUEL_LPS + 2.5 or nil
@@ -2766,7 +3491,6 @@ end
 -- 9. Panel z podpowiedzią (ekran i VR rysują to samo)
 -------------------------------------------------------------------------------
 
-local PW, PH, MH = 760, 200, 372 -- szerokość, wysokość panelu i wysokość listy prac
 
 local function put(text, size, x, y, color, k, o)
   ui.dwriteDrawText(text, size * k, vec2(o.x + x * k, o.y + y * k), color)
@@ -3077,6 +3801,7 @@ function script.update(dt)
     driveEffects(dt)
   end
   N.updateLabels()
+  F.frame(dt)
   updateCamera(dt)
   updateVRPanel()
 end
@@ -3095,7 +3820,7 @@ function script.draw3D()
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Off)
     render.setCullMode(render.CullMode.None)
-    for i, t in ipairs(R.step.kind == 'wait' and {} or R.targets) do
+    for i, t in ipairs((R.step.kind == 'wait' or F.wide() and (F.onScreen or 0) >= #R.targets) and {} or R.targets) do
       local p = world(t.p)
       local dir = (eye - p):normalize()
       local sel = i == R.sel
@@ -3153,7 +3878,7 @@ function script.drawUI()
   if R or M or wantPrompt() then
     local k = math.min(1, (w - 40) / PW)
     local o = vec2(w / 2 - PW * k / 2, h - ((M and MH or PH) + 60) * k)
-    if M then M.box = { x = o.x, y = o.y, k = k }; withFont(drawMenu, o, k) else withFont(drawPanel, o, k) end
+    if M then M.box = { x = o.x, y = o.y, k = k }; withFont(drawMenu, o, k) else withFont(drawPanel, o, k); F.screen(o, k, scale) end
   elseif note and now < note.till then
     withFont(function()
       local s = ui.measureDWriteText(note.text, 26)
@@ -3166,7 +3891,7 @@ end
 ac.onOnlineWelcome(function(_, config)
   cfg = L.readConfig(function(k, d) return config:get('FR_PIT_REPAIR', k, d) end)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
-  parts, cuts, model, glass, N.ctx = {}, {}, nil, { list = {} }, {}
+  parts, cuts, model, glass, N.ctx, F.nuts = {}, {}, nil, { list = {} }, {}, {}
   if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
   S.load()
   N.load()
@@ -3184,6 +3909,7 @@ end)
 ac.onRelease(function()
   stopRepair(false)
   S.stop()
+  for key in pairs(F.list) do F.drop(key) end
   for i in pairs(N.hid) do pcall(N.showWheels, i, 0) end
   for i = 0, 3 do setGrip(i, 0) end
   for id in pairs(hidden) do setPart(id, true) end
@@ -3209,6 +3935,7 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     ui.text(T(b[1]))
     b[2]:control(vec2(260, 0))
   end
+  if cfg.MECHANIC ~= 0 and ui.checkbox and ui.checkbox(T('crew'), saved.crew ~= 0) then saved.crew = saved.crew ~= 0 and 0 or 1 end
   if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
   if cfg.TEST_MODE ~= 0 then
     ui.separator()
