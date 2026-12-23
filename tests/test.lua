@@ -162,7 +162,9 @@ local function boot(opt)
   ac.CameraMode = { Cockpit = 0 }
   ac.AudioEvent = { fromFile = function(p) local a = { name = p.filename:match('([%w]+)%.wav'), loop = p.loop }; E.sounds[#E.sounds + 1] = a
     function a:setPosition(q) assert(q.x); a.pos = q end; function a:start() a.on = true end; function a:dispose() a.on, a.dead = false, true end; return a end }
-  web = { loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
+  JSON = { stringify = function(d) return d end, parse = function(x) return x end }; E.posts = {}
+  ac.getServerIP = function() return '51.83.129.237' end; ac.getServerPortHTTP = function() return 8103 end
+  web = { post = function(url, h, body, f) E.posts[#E.posts + 1] = { url = url, d = body }; f(opt.weberr, { status = opt.webstatus or 200, body = { rec = opt.webrec or '' } }) end, loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
   physics = {}
   for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
@@ -451,6 +453,10 @@ bolts(true); robot(function(v) E.keys.sp = v end); check('rekord z pomocą osobn
 check('meldunki', #E.net.status.sent > 3 and E.net.status.sent[1].state == 1); run(3); check('koniec meldunków', E.net.status.sent[#E.net.status.sent].state == 0)
 -- serwer odrzuca wiadomości: nic się nie psuje
 boot({ mute = true, saved = { rec = savedRec, season = 1 } }); friend('FR'); crash(60, 0.5); park(); robot(function(v) E.keys.sp = v end); run(5); check('bez sieci działa', E.car.damage[0] == 0)
+-- strona z tabelą
+boot({ webrec = '1~17000~20000~Ze Strony~Camaro' }); run(6); check('strona: pobiera przy wejściu', #E.posts == 1 and E.posts[1].url == 'https://frpr.zepansrpl.workers.dev/v1' and E.posts[1].d.server == '51.83.129.237_8103' and E.saved.rec == '1~17000~20000~Ze Strony~Camaro')
+crash(60); park(); robot(function(v) E.keys.sp = v end); run(3); check('strona: wysyła nowy rekord', #E.posts == 2 and E.posts[2].d.rec:find('Maciej Żółw', 1, true) ~= nil); run(20); check('i nie powtarza', #E.posts == 2)
+boot({ webstatus = 500 }); run(70); check('błąd strony: ponawia', #E.posts == 2); boot({ webstatus = 403 }); run(200); check('obcy serwer: nie ponawia', #E.posts == 1); boot({ cfg = { RECORDS_URL = '' } }); run(10); check('strona wyłączona', #E.posts == 0)
 -- pęknięta szyba z kabiny
 crack(true); run(1.5); crash(60); E.lines = 0; run(0.02); check('cała szyba: bez rys', E.lines == 0); E.vis.CRACK = true; run(0.1); check('rysy z kabiny: ' .. E.lines, E.lines > 60); E.sim.cameraMode = 1; run(0.05); E.lines = 0; run(0.02); check('z zewnątrz bez rys', E.lines == 0)
 -- krzywy spojler
@@ -477,6 +483,7 @@ end
 if DRAW then local function shot2(n) DRAW('new', n); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
   ui.dwriteDrawText = function(t, s, p, col) DRAW('text', t, s, p.x, p.y, col.r, col.g, col.b) end; ui.drawRectFilled = function(p, q, col) DRAW('rect', p.x, p.y, q.x, q.y, col.r, col.g, col.b, col.mult) end; ui.measureDWriteText = function(t, s) return vec2(MEASURE(t, s), s * 1.3) end
   script.drawUI(); ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText = a, b, c end
-  boot(); friend('FR'); park(); run(13); E.net.status.cb(E.others[1], work); run(0.1); shot2('h1'); bolts(true); shot2('h2') end
+  boot(); friend('FR'); park(); run(13); E.net.status.cb(E.others[1], work); run(0.1); shot2('h1'); bolts(true); shot2('h2')
+  boot(); friend('FR'); park(); run(13); work.time = nil; E.net.status.cb(E.others[1], work); E.net.jobs.cb(E.others[1], { list = 'W1*10W2.10Z0.-0S0.-0' }); run(0.1); shot2('h3'); key(1, 0.7); press('d'); shot2('h4') end
 print(string.format('%d OK, %d błędów', pass, fail))
 assert(fail == 0)

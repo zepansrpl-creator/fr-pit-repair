@@ -1,0 +1,28 @@
+// Test strony z rekordami na atrapie D1 (node tests/test_worker.mjs)
+import { DatabaseSync } from 'node:sqlite';
+import { writeFileSync } from 'node:fs';
+import { handle, discord, page } from '../worker/worker.js';
+let pass = 0, fail = 0;
+const check = (n, c) => { if (c) pass++; else { fail++; console.log('FAIL: ' + n); } };
+const sql = new DatabaseSync(':memory:');
+const stmt = (q, a = []) => ({ bind: (...b) => stmt(q, b), all: async () => ({ results: sql.prepare(q).all(...a) }), run: async () => sql.prepare(q).run(...a) });
+const env = { DB: { prepare: (q) => stmt(q) } };
+const post = async (d) => { const r = await handle(new Request('https://x/v1', { method: 'POST', body: typeof d === 'string' ? d : JSON.stringify(d) }), env); return { status: r.status, d: await r.json() }; };
+const get = async (p) => (await handle(new Request('https://x' + p), env)).text();
+const S = { server: '51.83.129.237_8103', name: 'FR TEST', season: 1 };
+check('pusta strona', (await get('/')).includes('Jeszcze nikt nic'));
+let r = await post({ ...S, rec: '1~21400~20810~Maciej Żółw~Mazda MX-5 Cup|3~9000~20810~Jan~Camaro' });
+check('zapis', r.status === 200 && r.d.rec === '1~21400~20810~Maciej Żółw~Mazda MX-5 Cup|3~9000~20810~Jan~Camaro');
+await post({ ...S, rec: '1~25000~20811~Maciej Żółw~Supra' }); r = await post({ ...S, rec: '' }); check('gorszy czas nie nadpisuje', r.d.rec.startsWith('1~21400~20810~'));
+r = await post({ ...S, rec: '1~19000~20811~Maciej Żółw~Supra' }); check('lepszy nadpisuje', r.d.rec.startsWith('1~19000~20811~Maciej Żółw~Supra|3~'));
+r = await post({ ...S, rec: Array.from({ length: 8 }, (_, i) => `1~${22000 + i}~20810~K${i}~A`).join('|') }); check('gra dostaje pięciu', r.d.rec.split('|').filter((x) => x.startsWith('1~')).length === 5);
+r = await post({ ...S, rec: "1~100~1~Szybki~A|9~20000~1~Zla praca~A|1~abc~1~X~A|21~18000~99999~<script>'\"~B" }); check('śmieci odrzucone', !r.d.rec.includes('Szybki') && !r.d.rec.includes('Zla') && r.d.rec.includes('21~18000~'));
+check('obcy serwer', (await post({ ...S, server: '1.2.3.4_8081', rec: '' })).status === 403); check('zły json', (await post('{')).status === 400); check('za duże', (await post({ ...S, rec: 'x'.repeat(30000) })).status === 413);
+r = await post({ ...S, server: '51.83.129.237_8098', name: 'Drugi', rec: '' }); check('serwery osobno', r.d.rec === '');
+const html = await get('/'); check('strona', html.includes('Maciej Żółw') && html.includes('0:19.0') && html.includes('z pomocą kolegi') && !html.includes("<script>'") && !html.includes('Drugi'));
+const api = JSON.parse(await get('/api')); const txt = discord(api[0]); check('tekst na Discorda', txt.includes('1. 0:19.0  Maciej Żółw') && txt.length < 2000);
+r = await post({ ...S, season: 2, rec: '' }); check('nowy sezon pusty', r.d.rec === '' && !(await get('/')).includes('Maciej'));
+const full = []; for (const h of [0, 20]) for (let j = 1; j <= 7; j++) for (let i = 0; i < 8; i++) full.push({ job: j + h, driver: ['Maciej Szczepaniak', 'Jan Kowalski', 'Kierowca o dość długiej nazwie', 'Żaneta Źdźbło'][i % 4] + (i > 3 ? ' ' + i : ''), ms: 9000 + j * 2500 + i * 730, day: 20810, car: ['Mazda MX-5 Cup', 'Supercars Gen3 Camaro', 'Supercars Gen3 Supra'][i % 3] });
+check('pełna tabela mieści się na Discordzie', discord({ ...api[0], times: full }).length < 2000);
+if (process.argv[2]) writeFileSync(process.argv[2], page([{ ...api[0], times: full.filter((t) => t.job < 24) }]));
+console.log(`${pass} OK, ${fail} błędów`); process.exit(fail ? 1 : 0);
