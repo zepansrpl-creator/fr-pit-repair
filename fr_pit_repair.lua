@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.8.0'
+local VERSION = '0.9.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -86,7 +86,7 @@ L.TEXT = {
     tap = 'Naciśnij {K}', hold = 'Przytrzymaj {K}', torque = 'Trzymaj {K} i puść na zielonym', release = 'PUŚĆ {K}!', letGo = 'Puść {K}',
     move = '{K}: inna śruba', moveVR = 'Spójrz na punkt albo dotknij go dłonią', moveMouse = 'Najedź kursorem na punkt',
     nutSwap = 'Wymień zerwane nakrętki', looseWheel = 'luźne koło', quit = '{K}: przerwij', quitNo = 'Najpierw załóż koło i opuść auto',
-    w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył',
+    w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył', s0 = 'lewa strona', s1 = 'prawa strona',
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
     ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
     crash = 'Uszkodzenia: %s. Zjedź do boksu.', wobble = 'Koło jest luźne, zjedź do boksu!', lost = 'Koło odpadło!',
@@ -123,7 +123,7 @@ L.TEXT = {
     tap = 'Press {K}', hold = 'Hold {K}', torque = 'Hold {K}, let go in the green', release = 'LET GO {K}!', letGo = 'Let go of {K}',
     move = '{K}: another bolt', moveVR = 'Look at a point or touch it with your hand', moveMouse = 'Point at a bolt',
     nutSwap = 'Replace the stripped nuts', looseWheel = 'loose wheel', quit = '{K}: stop', quitNo = 'Fit the wheel and lower the car first',
-    w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right',
+    w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right', s0 = 'left side', s1 = 'right side',
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
     ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', strip = 'Stripped thread!', done = 'Repair finished: %s',
     crash = 'Damage: %s. Head for the pits.', wobble = 'Loose wheel, come to the pits!', lost = 'You lost a wheel!',
@@ -189,7 +189,7 @@ end
 function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
   local s = {}
   local function add(id, at, idx, kind, count, secs) s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs } end
-  for i = 0, 3 do
+  for _, i in ipairs({ 0, 2, 1, 3 }) do -- podnośnik unosi całą stronę, więc najpierw oba lewe koła, potem prawe
     local want, arm = plan.wheel[i], plan.arm[i]
     if D.lost[i] and arm and type(want) ~= 'number' then want = compound or 0 end -- bez koła nie da się wyjechać
     local off = arm or type(want) == 'number'
@@ -294,14 +294,16 @@ function L.groups(steps)
 end
 
 -- Lista prac w wiadomości: 5 znaków na pracę. Stan: . wolna, * robi właściciel auta, ! gotowa, @+numer = robi ten gracz
-function L.encodeJobs(groups)
+function L.encodeJobs(groups, jacks) -- jacks: '|' i stan lewej, prawej strony: 0 = na ziemi, 1 = w górze, 2 = ktoś ją podnosi
   local t = {}
   for i, g in ipairs(groups) do
     if i > 15 then break end
     t[i] = g.kind .. g.idx .. (g.done and '!' or g.by == 0 and '*' or g.by and string.char(64 + (g.byId or 0) % 60) or '.') .. g.tyre .. g.flag
   end
-  return table.concat(t)
+  return table.concat(t) .. (jacks or '')
 end
+
+function L.sideState(text, side) return tostring(text or ''):match(side == 0 and '|(%d)%d$' or '|%d(%d)$') or '0' end
 
 function L.decodeJobs(text)
   local r = {}
@@ -325,11 +327,27 @@ function L.taskSteps(job, cfg, hasPart)
   return steps
 end
 
+-- Kroki podnośnika, które wypadają, gdy oba koła jednej strony robi się po kolei: { [numer kroku] = true }
+function L.jackSkips(steps)
+  local r, up, down = {}, {}, {}
+  for i, s in ipairs(steps) do
+    local side = s.idx % 2
+    if s.id == 'jackIn' or s.id == 'jackUp' then
+      if up[side] then r[i] = true elseif s.id == 'jackUp' then up[side] = true end
+    elseif s.id == 'jackDown' then
+      if down[side] then r[down[side]] = true end
+      down[side] = i
+    end
+  end
+  return r
+end
+
 -- Ile mniej więcej potrwa praca (sekundy)
 function L.estimate(steps, cfg)
-  local t = 0
-  for _, s in ipairs(steps) do
-    if s.kind == 'tap' then t = t + 1
+  local t, skip = 0, L.jackSkips(steps)
+  for i, s in ipairs(steps) do
+    if skip[i] then
+    elseif s.kind == 'tap' then t = t + 1
     elseif s.kind == 'pump' then t = t + cfg.JACK_PUMPS * 0.35 + 1
     elseif s.kind == 'hold' then t = t + s.n * (s.secs + 0.25)
     elseif s.kind == 'torque' then t = t + s.n * 1.6
@@ -1288,9 +1306,9 @@ local function eyeLocal(st)
   if st.at == 'wheel' then
     local p, s = wheelLocal(st.idx)
     if st.id:find('^jack') then
-      local k = st.idx < 2 and -1 or 1
-      if F.seen() then return p + vec3(s * 2.9, 1.15, k * -1.35), p + vec3(s * 0.75, 0.08, k * 0.4) end
-      return p + vec3(s * 2.1, 0.75, k * -0.35), p + vec3(s * 0.2, -0.05, k * 0.4)
+      local q = vec3(p.x, p.y, 0)
+      if F.seen() then return q + vec3(s * 2.9, 1.15, 1.75), q + vec3(s * 0.75, 0.08, 0) end
+      return q + vec3(s * 2.1, 0.75, 0.75), q + vec3(s * 0.2, -0.05, 0)
     end
     if not F.seen() then return p + vec3(s * 1.3, 0.5, 0.3), p end
     return p + vec3(s * 1.75, 0.8, (st.idx < 2 and -1 or 1) * 0.85), p + vec3(s * 0.15, 0.03, (st.idx < 2 and 1 or -1) * 0.12) -- mechanik klęczy z drugiej strony
@@ -1570,7 +1588,7 @@ local function takeWheelOff(i)
     local _, s, width = wheelLocal(i)
     local out, fwd = carDir(s, 0, 0), carDir(0, 0, 1)
     local hub = cw.wheels[i].position:clone()
-    local rest = hub + out * 0.75 - fwd * (i < 2 and 1 or -1) * 1.0
+    local rest = hub + out * 0.75 - fwd * (i < 2 and 1 or -1) * 0.62
     rest.y = groundY() + width / 2 + 0.01
     local w = { nodes = {}, hub = hub, out = out, pull = 0.4, rest = rest, axis = fwd, angle = math.pi / 2, t = 0, dir = 1 }
     local grip = (cw.wheels[i].tyreRadius and cw.wheels[i].tyreRadius > 0.1 and cw.wheels[i].tyreRadius or 0.32) * 0.95
@@ -1710,10 +1728,10 @@ end
 
 local function makeJack(i)
   local p, s = wheelLocal(i)
-  local rad = cw.wheels[i].tyreRadius and cw.wheels[i].tyreRadius > 0.1 and cw.wheels[i].tyreRadius or 0.32
-  local z = p.z + (i < 2 and -1 or 1) * (rad + 0.24)
-  local floor = cw.worldToLocal:transformPoint(vec3(cw.position.x, groundY(), cw.position.z)).y
+  local z = 0 -- środek ciężkości auta, więc oba koła tej strony idą w górę razem
   local x = p.x - s * 0.02
+  local under = world(vec3(x, 0, z)) -- przy podniesionej drugiej stronie auto jest przechylone
+  local floor = cw.worldToLocal:transformPoint(vec3(under.x, groundY(), under.z)).y
   local j = { nodes = {}, i = i, slide = 1, h = 0, goal = 0, swing = 0, out = carDir(s, 0, 0), axis = carDir(0, 0, 1),
     point = vec3(x, floor + 0.2, z), hinge = world(vec3(x + s * 0.38, floor + 0.09, z)), grip = world(vec3(x + s * 0.46, floor + 0.1, z)),
     handle = vec3(x + s * 0.8, floor + 0.55, z), saddle = vec3(x, floor + 0.13, z) }
@@ -1785,6 +1803,33 @@ local function updateJack(j, dt, push)
     end
   end
   return j.away and j.slide >= 1
+end
+
+-- Podnośniki stron: R.jacks[0] lewa, R.jacks[1] prawa; up = strona wisi
+local function setUp(j) if j then j.up = true end end
+local function lower(side) -- opuszcza i odjeżdża
+  local j = R.jacks[side]
+  if not j then return end
+  R.jacks[side] = nil
+  j.goal, j.h, j.away = 0, 0, true
+  R.oldJacks[#R.oldJacks + 1] = j
+end
+function N.sideBusy(side, mine) -- ktoś właśnie podnosi tę stronę
+  local function lifting(st) return st and st.at == 'wheel' and st.idx % 2 == side and (st.id == 'jackIn' or st.id == 'jackUp') end
+  if R.jacks[side] and R.jacks[side].up then return false end
+  if mine and lifting(R.step) then return true end
+  for _, m in pairs(R.mates) do if lifting(R.steps[m.at]) then return true end end
+  return false
+end
+function N.sideOpen(side, g) -- na tej stronie zostało jeszcze inne koło do zrobienia
+  if R.remote then
+    for n, job in ipairs(L.decodeJobs(N.jobs[R.remote])) do
+      if n ~= R.gid and job.idx % 2 == side and job.state ~= '!' and (job.kind == 'W' or job.kind == 'A' or job.kind == 'T') then return true end
+    end
+    return false
+  end
+  for n, x in ipairs(R.groups) do if n ~= g and x.at == 'wheel' and x.idx % 2 == side and not x.done then return true end end
+  return false
 end
 
 local function updateLoose(dt)
@@ -2352,7 +2397,7 @@ function F.plan(st, t, act, prog, jk, own)
     j.x, j.z, j.look = p.x + s * 0.56, p.z + f * 0.54, p
     j.lead = s * f > 0 and 'L' or 'R' -- kolano z przodu ma nie zasłaniać kamery
     if id:find('^jack') then
-      local h = vec3(p.x + s * 0.84, p.y - rad + 0.62, p.z - f * (rad + 0.24))
+      local h = vec3(p.x + s * 0.84, p.y - rad + 0.62, 0)
       local n = jk and jk.sign and jk.nodes[#jk.nodes]
       if n then
         local raw = n.node:getTransformationRaw()
@@ -2547,7 +2592,7 @@ function F.frame(dt)
       for n, m in pairs(R.mates) do
         local st = R.steps[m.at]
         local f = st and F.get('mate' .. n)
-        if f then keep['mate' .. n] = true; F.update(f, F.plan(st, F.point(st, now - m.t0), true, (now * 0.4) % 1, m.jack, true), dt) end
+        if f then keep['mate' .. n] = true; F.update(f, F.plan(st, F.point(st, now - m.t0), true, (now * 0.4) % 1, R.jacks[st.idx % 2], true), dt) end
       end
     end
     if cfg.SHOW_OTHERS ~= 0 then
@@ -2728,15 +2773,27 @@ local function firstOpen(from)
   end
 end
 
-local function enterStep(i)
+local function countSkips(steps) -- ile kroków podnośnika wypada do danego miejsca listy
+  local r, skip, n = {}, L.jackSkips(steps), 0
+  for i = 1, #steps do if skip[i] then n = n + 1 end; r[i] = n end
+  return r
+end
+
+local enterStep
+function enterStep(i)
   R.i, R.step = i, R.steps[i]
-  if R.step.id == 'jackIn' then dropJack(J); J = makeJack(R.step.idx) end
+  if R.step.first and R.groups[R.step.g] then R.groups[R.step.g].by = 0 end
+  if R.step.first then R.jobT, R.jobEnd, R.helped, R.poor = now, nil, false, false end
+  if R.step.id:find('^jack') then
+    local side = R.step.idx % 2
+    J = R.jacks[side]
+    if R.step.id ~= 'jackDown' and J and J.up then enterStep(i + 1); return end -- strona już wisi
+    if not J then J = makeJack(R.step.idx); R.jacks[side] = J end
+  end
   R.targets = makeTargets(R.step)
   R.sel, R.needRelease, R.started = 1, true, false
   if R.step.id == 'fuel' then makeCan(); R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
   if R.step.id == 'armOff' then makeArms(R.step.idx) end
-  if R.step.first then R.groups[R.step.g].by = 0 end
-  if R.step.first then R.jobT, R.helped, R.poor = now, false, false end
 end
 
 local function releaseHands()
@@ -2751,9 +2808,9 @@ local function stopRepair(apply)
   S.loop('me', nil)
   N.helpers = {}
   if not r.remote then dismissed = true end
-  for _, m in pairs(r.mates) do dropJack(m.jack) end
+  for _, j in pairs(r.jacks) do dropJack(j) end
+  for _, j in pairs(r.oldJacks) do dropJack(j) end
   I.hover = nil
-  dropJack(J)
   J = nil
   local ids = {}
   for id in pairs(loose) do ids[#ids + 1] = id end
@@ -2780,8 +2837,8 @@ local function startRepair(plan)
   local steps = L.buildSteps(D, F.cfg(), plan, hasPart, strip, my.compoundIndex)
   model = nil -- panele przeliczone, pamięć do zwolnienia
   if #steps == 0 then return end
-  R = { steps = L.tagJobs(steps), t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {} }
-  R.groups = L.groups(R.steps)
+  R = { steps = L.tagJobs(steps), t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {}, jacks = {}, oldJacks = {} }
+  R.groups, R.skips = L.groups(R.steps), countSkips(R.steps)
   note = nil
   R.ground = groundY()
   enterStep(1)
@@ -2838,11 +2895,23 @@ local function nextGroup()
   local busy = false
   for _, g in ipairs(R.groups) do
     if not g.done then
-      if not g.by then enterStep(g.first); return end
+      if not g.by and not (g.at == 'wheel' and N.sideBusy(g.idx % 2)) then enterStep(g.first); return end
       busy = true
     end
   end
-  if not busy then stopRepair(true); return end
+  if not busy then
+    for side = 0, 1 do -- po przerwaniu: auto wraca na ziemię
+      local j = R.jacks[side]
+      if j then
+        J = j
+        R.step = { id = 'jackDown', at = 'wheel', idx = j.i, kind = 'hold', n = 1, secs = 1.5, only = true }
+        R.targets, R.sel, R.needRelease, R.started = makeTargets(R.step), 1, true, false
+        return
+      end
+    end
+    stopRepair(true)
+    return
+  end
   R.step = { id = 'waiting', at = 'wait', idx = 0, kind = 'wait', n = 1 }
   R.targets, R.sel, R.started = { { p = vec3(0, 1, 0), prog = 0 } }, 1, false
 end
@@ -2851,8 +2920,11 @@ local function finishStep()
   local st = R.step
   if S.ON[st.id] then S.play(S.ON[st.id], world(R.targets[1].p)) end
   if st.id == 'jackIn' then J.come = true
-  elseif st.id == 'jackUp' then log(string.format('jack: car raised by %.3f m, best %.3f m', jackRise(J), J.top or 0))
-  elseif st.id == 'jackDown' then J.goal, J.h, J.away = 0, 0, true
+  elseif st.id == 'jackUp' then
+    setUp(J)
+    R.jobT = now -- do tabeli liczy się praca przy kole, bez podnoszenia
+    log(string.format('jack: side raised by %.3f m, best %.3f m', jackRise(J), J.top or 0))
+  elseif st.id == 'jackDown' then lower(st.idx % 2)
   elseif st.id == 'nutsOn' then
     R.bad, R.torn = 0, 0
     for _, t in ipairs(R.targets) do
@@ -2860,11 +2932,15 @@ local function finishStep()
       if t.bad == 'strip' then R.torn = R.torn + 1 end
     end
     R.poor = R.bad > 0 -- byle jak dokręcone koło nie trafia do tabeli
+    R.jobEnd = now
   end
   showStep(st)
   if not R.remote then applyStep(st, R.bad, R.torn) end
-  if not st.last then enterStep(R.i + 1); return end
-  local secs = now - R.jobT
+  if st.only then nextGroup(); return end
+  local after = R.steps[R.i + 1]
+  local stay = st.id == 'nutsOn' and not st.last and after.id == 'jackDown' and N.sideOpen(st.idx % 2, st.g) -- drugie koło tej strony czeka, auto zostaje w górze
+  if not st.last and not stay then enterStep(R.i + 1); return end
+  local secs = (R.jobEnd or now) - R.jobT
   if st.job and not R.poor then
     local text, color = N.finish(st.job, secs, R.helped, R.remote)
     say(text, R.remote and 5 or 3, color)
@@ -2897,24 +2973,27 @@ end
 local function followMate(m, g, k, n)
   while m.at < k do
     local st = R.steps[m.at]
-    if st.id == 'jackIn' then dropJack(m.jack); m.jack = makeJack(st.idx); m.jack.come = true
-    elseif st.id == 'jackUp' and m.jack then m.jack.goal = 0.05 + cfg.JACK_LIFT_M
-    elseif st.id == 'jackDown' and m.jack then m.jack.goal, m.jack.h, m.jack.away = 0, 0, true end
+    local side = st.idx % 2
+    local j = R.jacks[side]
+    if st.id == 'jackIn' and not j then j = makeJack(st.idx); j.come = true; R.jacks[side] = j
+    elseif st.id == 'jackUp' and j and not j.up then j.goal = 0.05 + cfg.JACK_LIFT_M; setUp(j)
+    elseif st.id == 'jackDown' and not N.sideOpen(side, st.g) then lower(side) end
     showStep(st)
     m.at = m.at + 1
     if m.at <= g.last and R.steps[m.at].id == 'armOff' then makeArms(st.idx) end
   end
-  if m.at <= g.last and R.steps[m.at].id == 'jackUp' and m.jack then
+  if m.at <= g.last and R.steps[m.at].id == 'jackUp' and R.jacks[g.idx % 2] and not R.jacks[g.idx % 2].up then
+    local j = R.jacks[g.idx % 2]
     local goal = (0.05 + cfg.JACK_LIFT_M) * math.min(1, (n or 0) / cfg.JACK_PUMPS)
-    if goal > m.jack.goal then m.jack.goal, m.jack.swing = goal, 1; S.play('pump', m.jack.grip, 0.7) end
+    if goal > j.goal then j.goal, j.swing = goal, 1; S.play('pump', j.grip, 0.7) end
   end
 end
 
 -- Kolega odszedł w połowie: praca wraca na listę, a części na auto
 local function releaseMate(n)
   local m, g = R.mates[n], R.groups[n]
+  if g.at == 'wheel' and N.sideBusy(g.idx % 2) then lower(g.idx % 2) end -- nie zdążył podnieść
   R.mates[n] = nil
-  dropJack(m.jack)
   local id = g.at == 'wheel' and g.idx or g.at == 'zone' and 'z' .. g.idx or g.at
   if g.at == 'wheel' then dropLoose('armOld' .. g.idx); dropLoose('armNew' .. g.idx) end
   if loose[id] then dropLoose(id) end
@@ -2926,7 +3005,7 @@ function N.onTask(sender, d)
   local g, m = R.groups[d.g], R.mates[d.g]
   if not g then return end
   if d.op == 1 then
-    if g.done or g.by or g.kind == 'F' or not sender.isInPitlane then N.jobsMark = nil; return end
+    if g.done or g.by or g.kind == 'F' or not sender.isInPitlane or g.at == 'wheel' and N.sideBusy(g.idx % 2, true) then N.jobsMark = nil; return end
     for _, x in pairs(R.mates) do if x.car == sender.index then return end end
     g.by, g.byId = sender.index, sender.sessionID
     R.mates[d.g] = { car = sender.index, name = ac.getDriverName(sender.index) or '?', at = g.first, time = now, t0 = now }
@@ -2940,7 +3019,6 @@ function N.onTask(sender, d)
       for k = g.first, g.last do applyStep(R.steps[k], d.n, d.torn) end
       logJob(R.steps[g.last], now - m.t0, m.name)
       g.done, R.mates[d.g] = true, nil
-      if m.jack then R.oldJacks = R.oldJacks or {}; table.insert(R.oldJacks, m.jack) end
     elseif d.op == 4 then releaseMate(d.g) end
   end
 end
@@ -3008,13 +3086,12 @@ local function updateRepair(dt)
   for id in pairs(hidden) do setPart(id, false) end -- gra może pokazać część z powrotem przy zmianie LOD
 
   updateLoose(dt)
-  if J and updateJack(J, dt, not R.remote) then dropJack(J); J = nil end
+  for _, j in pairs(R.jacks) do updateJack(j, dt, not R.remote) end
   for n, m in pairs(R.mates) do
-    if m.jack and updateJack(m.jack, dt, true) then dropJack(m.jack); m.jack = nil end
     local c = ac.getCar(m.car)
     if now - m.time > 6 or not c or not c.isConnected then releaseMate(n); break end
   end
-  for i, j in pairs(R.oldJacks or {}) do if updateJack(j, dt, true) then dropJack(j); R.oldJacks[i] = nil end end
+  for i, j in pairs(R.oldJacks) do if updateJack(j, dt, not R.remote) then dropJack(j); R.oldJacks[i] = nil end end
   if R.remote then
     -- kolega przerwał naprawę albo oddał tę pracę komuś innemu
     local p, job = N.peers[R.remote], L.decodeJobs(N.jobs[R.remote])[R.gid]
@@ -3022,7 +3099,7 @@ local function updateRepair(dt)
   end
   if R.step.kind == 'wait' then
     for _, g in ipairs(R.groups) do
-      if not g.done and (not g.by or g.by == 0) then nextGroup(); return end
+      if not g.done and (not g.by or g.by == 0) and not (g.at == 'wheel' and N.sideBusy(g.idx % 2)) then nextGroup(); return end
     end
     local n, m = next(R.mates)
     if not m then nextGroup(); return end
@@ -3054,7 +3131,19 @@ local function updateRepair(dt)
       if R.remote then N.leave = { host = R.remote, g = R.gid, n = 3 }; stopRepair(false); return end
       if next(R.mates) then say(T('quitMate'), 2, YELLOW); return end
       for id in pairs(hidden) do if type(id) == 'number' and not D.lost[id] then say(T('quitNo'), 2, YELLOW); return end end
-      if R.step.at == 'wheel' and R.step.id ~= (cfg.USE_JACK ~= 0 and 'jackIn' or 'nutsOff') then say(T('quitNo'), 2, YELLOW); return end
+      if R.step.at == 'wheel' then
+        -- przerwać można, zanim zacznie się koło; podniesioną stronę trzeba najpierw opuścić
+        local fresh = R.step.id == 'jackIn' or (R.step.id == 'nutsOff' or R.step.id == 'nutSwap') and R.targets[1].prog == 0 and firstOpen(1) == 1
+        if not fresh or R.step.only then say(T('quitNo'), 2, YELLOW); return end
+        for _, t in ipairs(R.targets) do if t.done then say(T('quitNo'), 2, YELLOW); return end end
+      end
+      if R.step.id == 'jackIn' and J and not J.up then dropJack(J); R.jacks[R.step.idx % 2] = nil end
+      if next(R.jacks) then
+        for _, g in ipairs(R.groups) do g.done = true end
+        say(T('jackDown'), 2, YELLOW)
+        nextGroup()
+        return
+      end
       stopRepair(true)
       return
     end
@@ -3137,7 +3226,8 @@ end
 function N.freeJobs(i)
   local r = {}
   for g, job in ipairs(L.decodeJobs(N.jobs[i])) do
-    if job.state == '.' and job.kind ~= 'F' then
+    local lifting = (job.kind == 'W' or job.kind == 'A' or job.kind == 'T') and L.sideState(N.jobs[i], job.idx % 2) == '2' -- chwilę poczeka, aż ta strona pójdzie w górę
+    if job.state == '.' and job.kind ~= 'F' and not lifting then
       r[#r + 1] = { label = N.jobName(job):gsub('^%l', string.upper), take = g, time = L.estimate(L.taskSteps(job, cfg, nil), cfg) }
     end
   end
@@ -3154,9 +3244,14 @@ local function startTask(i, g)
   if job.kind == 'G' then findGlass() end
   local steps = L.taskSteps(job, F.cfg(), hasPart)
   model = nil
-  R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {}, remote = i, gid = g, groups = L.groups(steps) }
+  R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {}, jacks = {}, oldJacks = {}, remote = i, gid = g, groups = L.groups(steps), skips = countSkips(steps) }
   note = nil
   R.ground = groundY()
+  if cfg.USE_JACK ~= 0 and steps[1].at == 'wheel' and L.sideState(N.jobs[i], job.idx % 2) == '1' then -- właściciel już podniósł tę stronę
+    local j = makeJack(job.idx)
+    j.come, j.slide, j.up, j.goal, j.h = true, 0, true, 0.05 + cfg.JACK_LIFT_M, 0.05 + cfg.JACK_LIFT_M
+    R.jacks[job.idx % 2] = j
+  end
   enterStep(1)
 end
 
@@ -3168,7 +3263,8 @@ function N.updateTasks()
   end
   -- właściciel auta: lista prac dla innych
   if R and not R.remote and cfg.HELP ~= 'OFF' then
-    local text = L.encodeJobs(R.groups)
+    local function side(s) return R.jacks[s] and R.jacks[s].up and '1' or N.sideBusy(s, true) and '2' or '0' end
+    local text = L.encodeJobs(R.groups, '|' .. side(0) .. side(1))
     local wait = now - (N.jobsAt or -9)
     if text ~= N.jobsMark and wait > 0.3 or wait > 2 then
       if N.sendJobs({ list = text }) ~= false then N.jobsMark = text end
@@ -3581,7 +3677,7 @@ local function drawPanel(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
   if not R and N.work then
     local p, c = N.peers[N.work], ac.getDriverName(N.work) or '?'
-    local where = p.step <= 12 and ' (' .. T('w' .. p.idx) .. ')' or p.step <= 17 and ' (' .. T('z' .. p.idx) .. ')' or ''
+    local where = (p.step <= 2 or p.step == 12) and ' (' .. T('s' .. p.idx % 2) .. ')' or p.step <= 12 and ' (' .. T('w' .. p.idx) .. ')' or p.step <= 17 and ' (' .. T('z' .. p.idx) .. ')' or ''
     local head = T('helpHead', c, T(L.jobText(p.step))) .. where
     put(head, fit(head, '', 22, k), 24, 20, GREY, k, o)
     local pick = #N.freeJobs(N.work) > 0
@@ -3608,7 +3704,7 @@ local function drawPanel(o, k)
   local st, t = R.step, R.targets[R.sel]
   local done, total = 0, 0
   for _, x in ipairs(R.targets) do if not x.tape then total = total + 1; if x.done then done = done + 1 end end end
-  local where = st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T((st.at == 'wheel' and 'w' or 'z') .. st.idx)
+  local where = st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T(st.id:find('^jack') and 's' .. st.idx % 2 or (st.at == 'wheel' and 'w' or 'z') .. st.idx)
   local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or T(st.id)) .. where .. (total > 1 and string.format('  %d/%d', done, total) or '')
   if st.id == 'fuel' then head = head .. string.format('  %.1f / %d L', R.added, st.litres) end
   put(head, math.min(24, 24 * 560 / ui.measureDWriteText(head, 24 * k).x * k), 24, 16, WHITE, k, o)
@@ -3622,7 +3718,7 @@ local function drawPanel(o, k)
     put(mate, size, PW - 24 - ui.measureDWriteText(mate, size * k).x / k, 86, GREEN, k, o)
   end
   if R.helper then local h = T('helped', R.helper); put(h, 18, PW - 24 - ui.measureDWriteText(h, 18 * k).x / k, 50, GREEN, k, o) end
-  local clock = L.fmtTime(now - R.t0) .. '   ' .. R.i .. '/' .. #R.steps
+  local clock = L.fmtTime(now - R.t0) .. '   ' .. R.i - R.skips[R.i] .. '/' .. #R.steps - R.skips[#R.steps]
   put(clock, 20, PW - 24 - ui.measureDWriteText(clock, 20 * k).x / k, 19, GREY, k, o)
 
   local text, color = currentPrompt()

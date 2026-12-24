@@ -1,4 +1,4 @@
-# FR Pit Repair 0.8.0 (wersja testowa)
+# FR Pit Repair 0.9.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -39,6 +39,10 @@ Mechanik to postać z gry (`content/objects3D/pitcrewtyre.kn5`), którą skrypt 
 
 Skrypt sam odczytuje z modelu, ile śrub ma koło. Gdy się pomyli, wpisz auto w `NUTS_CARS`.
 
+## Podnośnik
+
+Podnośnik stoi pod środkiem progu i unosi całą stronę auta. Kolejność: lewa strona w górę, oba lewe koła, lewa strona w dół, potem to samo z prawej. Strona zostaje w górze, dopóki jest na niej jeszcze koło do zrobienia.
+
 ## Skutki tego, co zostawisz
 
 - **Luźne koło**: ściąga na bok i wydłuża hamowanie, coraz mocniej z każdym metrem, w końcu odpada.
@@ -50,7 +54,7 @@ Skrypt sam odczytuje z modelu, ile śrub ma koło. Gdy się pomyli, wpisz auto w
 
 Kierowca z tego samego zespołu (nazwa zespołu na liście startowej serwera) może pomagać, gdy stoi w alei serwisowej, a jego auto nie wymaga naprawy.
 
-- **Osobna praca:** przytrzymuje SPACJĘ, wybiera z listy wolną pracę przy Twoim aucie (np. lewe tylne koło) i robi ją sam, od podnośnika do dokręcenia. Ty w tym czasie robisz swoją. Kto skończy pierwszy, bierze następną wolną. Gdy zostanie tylko praca kolegi, czekasz na niego.
+- **Osobna praca:** przytrzymuje SPACJĘ, wybiera z listy wolną pracę przy Twoim aucie (np. lewe tylne koło) i robi ją sam, od podnośnika do dokręcenia. Gdy ta strona auta już wisi, nie podnosi jej drugi raz. Gdy ktoś ją właśnie podnosi, koła z tej strony pojawią się na liście za chwilę. Ty w tym czasie robisz swoją. Kto skończy pierwszy, bierze następną wolną. Gdy zostanie tylko praca kolegi, czekasz na niego.
 - **Przyspieszanie:** gdy wolnych prac już nie ma, trzyma SPACJĘ, a Twoje odkręcanie, przykręcanie i tankowanie idzie o 60% szybciej.
 
 Źle dokręcone przez kolegę koło będzie luźne u Ciebie. Gdy kolega przerwie albo straci połączenie, praca wraca na Twoją listę. Tankować może tylko właściciel auta. Czas trafia do tabeli na nazwisko tego, kto zrobił pracę.
@@ -128,7 +132,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.8.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.9.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -158,6 +162,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] Mechanik klęka przy kole, a klucz kręci się na wybranej śrubie.
 - [ ] Auta V8 mają jedną centralną śrubę, MX-5 cztery.
 - [ ] Na trzech monitorach widać punkty na kole i podgląd śrub obok panelu.
+- [ ] Podnośnik unosi oba koła jednej strony i auto stoi spokojnie, także z obiema stronami w górze.
 
 ## Znane ograniczenia
 
@@ -170,6 +175,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.9.0**: podnośnik unosi całą stronę auta, więc przy dwóch kołach po tej samej stronie podnosi się raz, a przy czterech dwa razy; kolega bierze drugie koło podniesionej strony bez pompowania; po przerwaniu między kołami skrypt każe opuścić auto; do tabeli liczy się czas pracy przy kole, bez podnoszenia i opuszczania.
 - **0.8.0**: przy aucie pracuje widoczny mechanik (model z gry): kręci kluczem albo pistoletem, zdejmuje i przenosi koło, zderzak, spojler i szybę, pompuje podnośnik; liczba i miejsce śrub odczytane z modelu koła, więc auta z centralną śrubą mają jedną; na trzech monitorach punkty rysowane na ekranie i dodatkowy podgląd śrub obok panelu.
 - **0.7.0**: kolega z zespołu może robić osobną pracę przy Twoim aucie; tabela najszybszych napraw na stronie internetowej.
 - **0.6.0**: skutki uszkodzeń, które zostawisz; czas przy każdej pracy; dźwięki; inni widzą i słyszą naprawę; pomoc kolegi z zespołu; tabela najszybszych napraw z kopiowaniem na Discorda.

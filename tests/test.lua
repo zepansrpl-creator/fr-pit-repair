@@ -240,12 +240,15 @@ local function crash(f, s) E.car.damage[0] = f or 0; E.car.suspensionDamage[1] =
 local function park() E.car.speedKmh = 0; E.car.isInPit = true; E.car.isInPitlane = true; run(0.1) end
 
 -- Przechodzi całą naprawę jednym przyciskiem tak, jak robi to kierowca (czyta podpowiedzi z ekranu)
-local function robot(set, nm)
-  local on, seen = false, {}
+local function robot(set, nm, each)
+  local on, seen, beat = false, {}, 0
   run(120, function()
     local s = table.concat(E.text, '|')
     for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wyjmij krzywy wahacz', 'Załóż nowy wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
+    if each and each() then return true end
+    beat = beat + 1
     if s:find('Co robisz w boksie', 1, true) then on = not on
+    elseif s:find('Pompuj', 1, true) then on = beat % 12 < 6
     elseif s:find('Puść ', 1, true) then on = false
     elseif s:find('PUŚĆ', 1, true) and not nm then on = false
     elseif nm and (s:find('puść na zielonym', 1, true) or s:find('PUŚĆ', 1, true)) then E.hold = (E.hold or 0) + (on and 0.02 or 0); if E.hold * 95 > nm then on, E.hold = false, 0 else on = true end
@@ -277,7 +280,7 @@ local function press(k) E.keys[k] = true; run(0.06); E.keys[k] = nil; run(0.06) 
 local function rowIs(s) return shown(s) end
 boot(); crash(60, 0.5); park(); start(); run(0.1); key(5, 0.62); key(1, 0.1); run(0.2)
 check('koło znika od razu', E.vis.TYRE_RF == false and E.vis.RIM_RF == false); run(1.2)
-do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.3) < 0.01)
+do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na ziemi obok', math.abs(p.x + 1.55) < 0.01 and math.abs(p.y - 0.15) < 0.01 and math.abs(p.z - 0.68) < 0.01)
   check('felgą do góry', c.m:transformVector(vec3(-1, 0, 0)).y > 0.99); check('kopia z materiałem', c.i and c.mat) end
 local function find(id) for _, c in ipairs(E.copies) do if c.id:find(id, 1, true) and not c.dead then return c end end end
 local function middle(c) local s = vec3(); for v = 0, c.v.n - 1 do s = s + c.m:transformPoint(c.v.raw[v].pos) end return s * (1 / c.v.n) end
@@ -306,9 +309,24 @@ for _, power in ipairs({ 1, 4, 0 }) do
   E.maxLift = 0; run(4.5); check('nakrętki po podniesieniu, siła x' .. power, shown('Odkręć nakrętki'))
   if power > 0 then check('auto wisi: ' .. E.lift, E.lift > 0.085 and E.lift < 0.115); local lo, hi = 9, 0
     run(3, function() lo, hi = math.min(lo, E.lift), math.max(hi, E.lift) end); check(string.format('stoi spokojnie: %.4f, szczyt %.3f', hi - lo, E.maxLift), hi - lo < 0.004 and E.maxLift < 0.14) end
-  E.keys.bk = true; run(1); E.keys.bk = nil; check('nie można przerwać na podnośniku', shown('opuść auto'))
+  key(1, 0.8); E.keys.bk = true; run(1); E.keys.bk = nil; check('nie można przerwać po odkręceniu śruby', shown('opuść auto'))
   seen = robot(function(v) E.keys.sp = v end); run(2); check('opuszczone', E.lift < 0.005 and calls('susp') == 1)
   local left = 0; for _, c in ipairs(E.copies) do if not c.dead then left = left + 1 end end; check('podnośnik zniknął', left == 0)
+end
+
+-- 1d. podnośnik na stronę: cztery koła to dwa podniesienia
+do
+  boot({ jack = true }); crash(0, 0.5); for i = 0, 3 do E.car.suspensionDamage[i] = 0.5 end; run(0.6); park(); start(); run(0.1)
+  local order, last = {}, nil
+  robot(function(v) E.keys.sp = v end, nil, function() local h = (E.text[1] or ''); for _, x in ipairs({ 'Wsuń podnośnik · lewa strona', 'Wsuń podnośnik · prawa strona', 'Opuść auto · lewa strona', 'Opuść auto · prawa strona', 'Zdejmij koło · lewy przód', 'Zdejmij koło · prawy przód', 'Zdejmij koło · lewy tył', 'Zdejmij koło · prawy tył' }) do if h:find(x, 1, true) and x ~= last then order[#order + 1], last = x, x end end end)
+  local text = table.concat(order, ', '):gsub(' · ', ' '):gsub('Wsuń podnośnik ', '+'):gsub('Opuść auto ', '-'):gsub('Zdejmij koło ', '')
+  check('kolejność: ' .. text, text == '+lewa strona, lewy przód, lewy tył, -lewa strona, +prawa strona, prawy przód, prawy tył, -prawa strona')
+  run(2); check('cztery wahacze gotowe', calls('susp') == 4 and E.lift < 0.005)
+  -- przerwanie po pierwszym kole: skrypt każe opuścić auto i kończy
+  boot({ jack = true }); crash(0, 0); E.car.suspensionDamage[0], E.car.suspensionDamage[2] = 0.5, 0.5; run(0.6); park(); start(); run(0.1)
+  robot(function(v) E.keys.sp = v end, nil, function() return shown('Odkręć nakrętki') and shown('lewy tył') end)
+  E.keys.sp = nil; run(0.1); check('drugie koło bez pompowania', shown('lewy tył')); E.keys.bk = true; run(1); E.keys.bk = nil; run(0.1); check('każe opuścić', shown('Opuść auto')); key(1, 1.8); run(1)
+  check('po opuszczeniu koniec', shown('Naprawa skończona') and calls('susp') == 1 and E.lift < 0.01)
 end
 
 -- 2. podpowiedzi zmieniają się z urządzeniem
@@ -427,7 +445,7 @@ check('adres dźwięków', E.zip:find('sounds_v1.zip') ~= nil); boot({ nosound =
 -- 12. czasy na liście i skutki
 boot(); crash(60, 0.5); park(); open(); check('czas całości', E.text[4]:find('prace: 2, ok. 0:%d%d') ~= nil); local whole = E.text[4]; toRow('Nadwozie'); press('r'); check('skutek widoczny', shown('gorsza aerodynamika')); for _ = 1, 20 do press('u'); if shown('1/') then break end end; check('krócej bez zderzaka', E.text[4] < whole and E.text[4]:find('prace: 1') ~= nil)
 do local st = L.tagJobs(L.buildSteps({ susp = { [0] = 0, 1, 0, 0 }, lost = {}, body = {} }, cfg, { wheel = { [2] = 1 }, arm = { [1] = true }, zone = { [0] = true, [2] = true }, wing = true, glass = true, fuel = 9 }, function(id) return id ~= 'z2' end, nil, 1)); local j = {}; for _, s in ipairs(st) do if s.first then j[#j + 1] = s.job or '-' end end
-  check('nazwy prac: ' .. table.concat(j, ','), table.concat(j, ',') == 'arm,wheel,front,side,wing,glass,-'); check('szacowany czas', L.estimate(st, cfg) > 60 and L.estimate(st, cfg) < 120) end
+  check('nazwy prac: ' .. table.concat(j, ','), table.concat(j, ',') == 'wheel,arm,front,side,wing,glass,-'); check('szacowany czas', L.estimate(st, cfg) > 60 and L.estimate(st, cfg) < 120) end
 -- luźne koło: skutki rosną z drogą
 boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); run(3); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 120, 33
 local function gripOf(i) local v = 0; for _, c in ipairs(E.calls) do if c[1] == 'setGripDecrease' and c[3] == i then v = c[4] end end return v end

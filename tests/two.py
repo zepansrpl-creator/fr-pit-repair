@@ -60,36 +60,36 @@ def robot(p, st):  # czyta podpowiedzi jak kierowca
     p.key('sp', on)
 def start(P, jack=False):
     a, b = P[0], P[1]
-    a.r.execute('E.car.damage[0]=60; E.car.suspensionDamage[1]=0.5; E.car.wheels[2].isBlown=true')
+    a.r.execute('E.car.damage[0]=60; E.car.suspensionDamage[0]=0.5; E.car.wheels[3].isBlown=true')
     b.r.execute('E.car.isInPitlane=true'); run(P, 2.2); a.r.execute('park()'); run(P, .2)
     press(P, a, 'sp', .7); press(P, a, 'sp')
 def pick(P, b, what):
     b.key('sp', True); run(P, .8); b.key('sp', False); run(P, .1)
     return b.text()
 
-# 1. kolega bierze lewy tył, ja robię prawy przód
+# 1. kolega bierze prawy tył, ja robię lewy przód
 for jack in (False, True):
     o = '{jack=true}' if jack else '{}'
     P = world(2, {0: o, 1: o}); a, b = P; start(P)
-    check('właściciel zaczął', a.has('prawy przód')); run(P, .5)
+    check('właściciel zaczął', a.has('lewa strona' if jack else 'lewy przód')); run(P, .5)
     check('kolega widzi propozycję', b.has('Maciej:') and b.has('żeby wybrać pracę'))
-    txt = pick(P, b, ''); check('lista wolnych prac: ' + txt[:160], 'Co robisz przy aucie: Maciej' in txt and 'Koło (lewy tył)' in txt and 'Nadwozie: przód' in txt and 'prawy przód' not in txt)
-    press(P, b, 'sp'); run(P, 1.5); check('pracuje przy lewym tyle: ' + b.text()[:80], b.has('lewy tył') and b.has('Wsuń podnośnik' if jack else 'Odkręć nakrętki'))
-    check('widzę kolegę', a.has('Jan: koło (lewy tył)')); check('nikt nie rusza auta kolegi', b.ev('E.car.fuel') == 33)
+    txt = pick(P, b, ''); check('lista wolnych prac: ' + txt[:160], 'Co robisz przy aucie: Maciej' in txt and 'Koło (prawy tył)' in txt and 'Nadwozie: przód' in txt and 'lewy przód' not in txt)
+    press(P, b, 'sp'); run(P, 1.5); check('pracuje przy prawym tyle: ' + b.text()[:80], b.has('prawa strona' if jack else 'prawy tył') and b.has('Wsuń podnośnik' if jack else 'Odkręć nakrętki'))
+    check('widzę kolegę', a.has('Jan: koło (prawy tył)')); check('nikt nie rusza auta kolegi', b.ev('E.car.fuel') == 33)
     sa, sb = {}, {}; seen = {'off': False, 'wait': False, 'both': False}
     def both():
         robot(a, sa); robot(b, sb)
         v = a.r.globals().E.vis
-        if v['TYRE_LR'] is False: seen['off'] = True
-        if v['TYRE_LR'] is False and v['TYRE_RF'] is False: seen['both'] = True
+        if v['TYRE_RR'] is False: seen['off'] = True
+        if v['TYRE_RR'] is False and v['TYRE_LF'] is False: seen['both'] = True
         if a.has('Czekasz na kolegę'): seen['wait'] = True
     done = run(P, 90, lambda: a.has('Naprawa skończona'), each=both)
     check('całość skończona', done); check('zdjęte koło kolegi widać u mnie', seen['off']); check('oba koła zdjęte naraz', seen['both'])
     a.key('sp', False); b.key('sp', False); run(P, 4)
     A = a.r.globals().E
     calls = [[y for y in x.values()] for x in A.calls.values()]
-    check('nowa opona lewy tył: %s' % [c for c in calls if c[0] == 'compound'], any(c[0] == 'compound' and c[2] == 2 for c in calls)); check('wahacz naprawiony', A.car.suspensionDamage[1] == 0 and A.car.damage[0] == 0)
-    check('wszystko wróciło', A.vis['TYRE_LR'] is True and A.vis['TYRE_RF'] is True and b.r.globals().E.vis['TYRE_LR'] is True)
+    check('nowa opona prawy tył: %s' % [c for c in calls if c[0] == 'compound'], any(c[0] == 'compound' and c[2] == 3 for c in calls)); check('wahacz naprawiony', A.car.suspensionDamage[0] == 0 and A.car.damage[0] == 0)
+    check('wszystko wróciło', A.vis['TYRE_RR'] is True and A.vis['TYRE_LF'] is True and b.r.globals().E.vis['TYRE_RR'] is True)
     check('śmieci usunięte', all(c.dead for c in A.copies.values()) and all(c.dead for c in b.r.globals().E.copies.values()))
     check('czat z nazwiskiem: %s' % (A.chat[1] if len(A.chat) else ''), len(A.chat) == 1 and '[Jan]' in A.chat[1]); check('Jan nic nie naprawił u siebie', not [1 for x in b.r.globals().E.calls.values() if x[1] in ('compound', 'susp', 'reset')])
     check('rekord Jana w obu tabelach', '~Jan~' in A.saved.rec and '~Jan~' in b.r.globals().E.saved.rec)
@@ -109,25 +109,25 @@ a.r.execute('E.car.isInPit,E.car.isInPitlane,E.car.speedKmh,E.car.speedMs=false,
 # 3. kolega wychodzi w połowie: praca wraca do mnie
 for how in ('quit', 'net'):
     P = world(2); a, b = P; start(P); run(P, .5); pick(P, b, ''); press(P, b, 'sp'); run(P, 1); sb = {}
-    check('zdjął koło', run(P, 20, lambda: a.r.globals().E.vis['TYRE_LR'] is False, each=lambda: robot(b, sb))); b.key('sp', False); run(P, .2)
+    check('zdjął koło', run(P, 20, lambda: a.r.globals().E.vis['TYRE_RR'] is False, each=lambda: robot(b, sb))); b.key('sp', False); run(P, .2)
     if how == 'quit': press(P, b, 'bk', 1.0); run(P, 1); check('Jan wolny', not b.has('Zdejmij') and b.r.globals().E.cam.dead is True)
     else: run(P, 7, cut=(1,))
-    check('koło wróciło na auto (%s)' % how, a.r.globals().E.vis['TYRE_LR'] is True); sa = {}
+    check('koło wróciło na auto (%s)' % how, a.r.globals().E.vis['TYRE_RR'] is True); sa = {}
     cut = (1,) if how == 'net' else ()
     check('robię wszystko sam (%s)' % how, run(P, 90, lambda: a.has('Naprawa skończona'), cut=cut, each=lambda: robot(a, sa)))
     if how == 'net': run(P, 8, cut=cut); check('Jan po zerwaniu wraca do siebie', not b.has('Załóż') and not b.has('Odkręć'))
 
 # 4. czekam na kolegę, a potem przerywam dopiero po nim
 P = world(2); a, b = P; start(P); run(P, .5); pick(P, b, ''); press(P, b, 'sp'); run(P, 1); sa = {}
-check('czekam', run(P, 60, lambda: a.has('Czekasz na kolegę'), each=lambda: robot(a, sa))); a.key('sp', False); run(P, .1); check('na kogo: ' + a.text()[:120], a.has('Jan: koło (lewy tył)')); press(P, a, 'bk', 1.0); check('nie mogę przerwać', a.has('Kolega jeszcze pracuje'))
+check('czekam', run(P, 60, lambda: a.has('Czekasz na kolegę'), each=lambda: robot(a, sa))); a.key('sp', False); run(P, .1); check('na kogo: ' + a.text()[:120], a.has('Jan: koło (prawy tył)')); press(P, a, 'bk', 1.0); check('nie mogę przerwać', a.has('Kolega jeszcze pracuje'))
 sb = {}; check('po nim koniec', run(P, 40, lambda: a.has('Naprawa skończona'), each=lambda: robot(b, sb)))
 
 # 5. trzech graczy: dwóch pomaga, nie biorą tej samej pracy; właściciel przerywa po ich wyjściu
 P = world(3); a, b, c = P; start(P); c.r.execute('E.car.isInPitlane=true'); run(P, 1)
 b.key('sp', True); c.key('sp', True); run(P, .8); b.key('sp', False); c.key('sp', False); run(P, .1); b.key('sp', True); c.key('sp', True); run(P, .06); b.key('sp', False); c.key('sp', False); run(P, 2)
-w = [p.has('lewy tył') and p.has('Odkręć') for p in (b, c)]; check('tylko jeden dostał koło: %s' % w, sum(w) == 1); lost = c if w[0] else b; run(P, .3); check('drugi widzi, co zostało', lost.has('żeby wybrać pracę'))
+w = [p.has('prawy tył') and p.has('Odkręć') for p in (b, c)]; check('tylko jeden dostał koło: %s' % w, sum(w) == 1); lost = c if w[0] else b; run(P, .3); check('drugi widzi, co zostało', lost.has('żeby wybrać pracę'))
 S = [{}, {}, {}]
-lost.key('sp', True); run(P, .8); lost.key('sp', False); run(P, .1); check('został zderzak', lost.has('Nadwozie: przód') and not lost.has('lewy tył')); press(P, lost, 'sp'); run(P, 1)
+lost.key('sp', True); run(P, .8); lost.key('sp', False); run(P, .1); check('został zderzak', lost.has('Nadwozie: przód') and not lost.has('prawy tył')); press(P, lost, 'sp'); run(P, 1)
 check('we trzech', run(P, 90, lambda: a.has('Naprawa skończona'), each=lambda: [robot(p, S[p.i]) for p in P])); run(P, 3); check('zrobione', a.r.globals().E.car.damage[0] == 0 and a.r.globals().E.vis['BODY'] is True)
 
 # 6. obaj naprawiają swoje auta jednocześnie
@@ -142,5 +142,18 @@ def both2():
         if p.has('Naprawa skończona'): fin.add(p.i)
         robot(p, S[p.i])
 run(P, 30, lambda: len(fin) == 2, each=both2); run(P, 2); check('obaj skończyli', len(fin) == 2 and a.r.globals().E.car.damage[0] == 0 and b.r.globals().E.car.damage[0] == 0)
+# 7. podnośnik na stronę: oba lewe koła, właściciel podnosi, kolega dostaje tylne lewe już w górze
+P = world(2, {0: '{jack=true}', 1: '{jack=true}'}); a, b = P
+a.r.execute('E.car.suspensionDamage[0]=0.5; E.car.wheels[2].isBlown=true'); b.r.execute('E.car.isInPitlane=true'); run(P, 2.2); a.r.execute('park()'); run(P, .2); press(P, a, 'sp', .7); press(P, a, 'sp'); run(P, 1)
+check('lewa strona', a.has('lewa strona')); check('kolega czeka, aż auto będzie w górze', not b.has('żeby wybrać pracę')); sa, sb = {}, {}
+check('w górze', run(P, 20, lambda: a.has('Odkręć nakrętki'), each=lambda: robot(a, sa))); a.key('sp', False); run(P, 1); pick(P, b, ''); press(P, b, 'sp'); run(P, 1)
+check('kolega nie podnosi drugi raz: ' + b.text()[:60], b.has('Odkręć nakrętki') and b.has('lewy tył')); A = a.r.globals().E; low, both_off, jacks = [9], [False], [0]
+def sides():
+    robot(a, sa); robot(b, sb); n = {'TYRE_LF', 'TYRE_LR'}
+    if any(A.vis[x] is False for x in n): low[0] = min(low[0], A.lift)
+    if all(A.vis[x] is False for x in n): both_off[0] = True
+    jacks[0] = max(jacks[0], sum(1 for c in A.copies.values() if c.id.find('jackArm') >= 0 and not c.dead))
+check('koniec', run(P, 90, lambda: a.has('Naprawa skończona'), each=sides)); a.key('sp', False); b.key('sp', False); run(P, 4)
+check('obaj na jednym podnośniku: %s %s' % (both_off, jacks), both_off[0] and jacks[0] == 1); check('auto nie opadło w trakcie: %.3f' % low[0], low[0] > 0.08); check('na ziemi', A.lift < 0.005 and all(c.dead for c in A.copies.values()) and all(c.dead for c in b.r.globals().E.copies.values()))
 for q in Player.all: check('bez błędów mechanika', not any('failed' in str(x) for x in q.r.globals().LOG.values()))
 print(ok, 'OK,', bad, 'błędów'); sys.exit(bad > 0)
