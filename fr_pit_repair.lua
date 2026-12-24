@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.12.0'
+local VERSION = '0.13.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -138,6 +138,9 @@ function L.plain(v) -- wielkie litery bez polskich znaków
 end
 
 -- Tekst administratora -> { id = true }. Nieznane nazwy trafiają do logu
+-- Usterki skrzyni: zacięcie na jednym biegu, bieg, który nie wchodzi, i bieg, który wyskakuje. 'skrzynia' = wszystkie
+L.BOX = { { 'stuck', 'ZACIECIE' }, { 'nogear', 'BIEG' }, { 'popout', 'WYSKAKUJE' } }
+
 function L.faultSet(text)
   local on, any, bad = {}, false, {}
   for word in L.plain(text):gmatch('[^,;]+') do
@@ -149,9 +152,11 @@ function L.faultSet(text)
     for _, f in ipairs(L.FAULTS) do
       if top and f.level <= top or w == f.id:upper() or w == f.pl:upper() or w == 'SPOJLER' and f.id == 'wing' then on[f.id], hit = not off or nil, true end
     end
+    for _, b in ipairs(L.BOX) do if w == b[2] or w == b[1]:upper() or top == 3 or w == 'SKRZYNIA' or w == 'GEARBOX' then on[b[1]], hit = not off or nil, true end end
     if hit then any = true elseif w ~= '' then bad[#bad + 1] = w:lower() end
   end
   if not any then for _, f in ipairs(L.FAULTS) do if f.level == 1 then on[f.id] = true end end end
+  on.gearbox = on.stuck or on.nogear or on.popout
   on.bad = bad
   return on
 end
@@ -168,7 +173,7 @@ function L.hitFaults(ev, can, chance, rnd)
       if ev.hit > 35 then try('coil', 0.2 * k); try('alternator', 0.15 * k); try('turbo', 0.15 * k); try('wipers', 0.1 * k) end
     elseif ev.zone == 1 then
       try('exhaust', 0.5 * k); try('drs', 0.45 * k)
-      if ev.hit > 35 then try('gearbox', 0.2 * k); try('pump', 0.2 * k) end
+      if ev.hit > 35 then try('gearbox', 0.35 * k); try('pump', 0.2 * k) end
     else try('exhaust', 0.15 * k) end
     if ev.hit > 45 then try('sump', ev.zone < 2 and 0.4 or 0.25) end -- wyciek tylko po mocnym uderzeniu
   elseif ev.wheel then
@@ -176,10 +181,22 @@ function L.hitFaults(ev, can, chance, rnd)
     try('rod', 0.25 + 0.5 * k, ev.wheel); try('puncture', 0.35 * k, ev.wheel); try('brake', 0.2 * k, ev.wheel); try('bearing', 0.3 * k, ev.wheel)
   elseif ev.engine then
     local list = {}
-    for _, id in ipairs({ 'plugs', 'coil', 'filter', 'pump', 'turbo' }) do if can(id) then list[#list + 1] = id end end
+    for _, id in ipairs({ 'plugs', 'coil', 'filter', 'pump', 'turbo', 'gearbox' }) do if can(id) then list[#list + 1] = id end end
     if #list > 0 and rnd() < math.min(1, ev.engine / 100) * 0.9 * chance then r[1] = { list[math.min(#list, 1 + math.floor(rnd() * #list))] } end
   end
   return r
+end
+
+-- Usterka skrzyni narasta. shifts: ile zmian biegu od początku; zwraca szansę, że zmiana się nie uda
+function L.boxChance(kind, shifts)
+  if kind == 'stuck' then return shifts < 3 and 0 or math.min(0.6, 0.12 + 0.03 * shifts) end
+  return math.min(1, 0.35 + 0.08 * shifts)
+end
+
+-- Bieg, na którym skrypt kładzie auto z sekwencyjną skrzynią zamiast zepsutego
+function L.skipGear(bad, from, top)
+  if from > bad then return math.max(1, bad - 1) end
+  return bad < top and bad + 1 or bad - 1
 end
 
 -- Wskaźniki: ile zostaje z ciśnienia oleju przy danym poziomie (0-1)
@@ -262,11 +279,12 @@ L.TEXT = {
     n_coil = 'cewki', n_plugs = 'świece', n_filter = 'filtr powietrza', n_turbo = 'turbosprężarka', n_pump = 'pompa paliwa', n_alternator = 'alternator', n_radiator = 'chłodnica', n_motor = 'silnik', n_oil = 'olej',
     n_exhaust = 'wydech', n_sump = 'miska olejowa', n_gearbox = 'skrzynia biegów', n_rod = 'drążek kierowniczy', n_brake = 'hamulec', n_bearing = 'łożysko koła', n_puncture = 'przebita opona', n_lights = 'światła', n_wipers = 'wycieraczki', n_drs = 'DRS',
     q_misfire = 'silnik przerywa', q_weak = 'silnik słabnie', q_cutout = 'silnik gaśnie na pełnym gazie', q_volts = 'spada napięcie', q_hot = 'silnik się grzeje', q_loud = 'głośny wydech', q_leak = 'wyciek oleju', q_gears = 'biegi się blokują',
+    b_stuck = 'skrzynia zacina się', b_stuck2 = 'skrzynia zacięta na %d. biegu', b_nogear = 'nie wchodzi %d. bieg', b_popout = 'wyskakuje %d. bieg', boxGrind = 'Skrzynia zgrzyta, zjedź do boksu, zanim się zatnie', boxStuck = 'Skrzynia zacięta na %d. biegu!', boxNo = 'Nie wchodzi %d. bieg, omiń go', boxPop = 'Wyskoczył %d. bieg!', t_stuck = 'skrzynia: zacięcie', t_nogear = 'skrzynia: bieg nie wchodzi', t_popout = 'skrzynia: bieg wyskakuje',
     q_crooked = 'kierownica stoi krzywo', q_brakes = 'ściąga przy hamowaniu', q_hum = 'huczy koło', q_slowflat = 'schodzi powietrze', q_dark = 'nie działają światła', q_wiper = 'nie działają wycieraczki', q_drsOff = 'nie działa DRS',
     y_ign = 'zapłon', y_air = 'dolot powietrza', y_feed = 'zasilanie paliwem', y_power = 'ładowanie', y_cool = 'chłodzenie',
     signs = 'Objaw: %s', scanDone = 'Komputer wskazuje: %s', scanNone = 'Komputer nie widzi błędów silnika', cond = '%s: stan %d%%', lookOk = '%s: koło w porządku', lookBad = '%s: %s', still = 'Usterka została: %s', stillShort = 'objaw nie zniknął',
     mScan = 'Komputer diagnostyczny', mLook = 'Obejrzyj wszystkie koła', mOil = 'Dolej oleju', mToe = 'Zbieżność: %s', check = 'sprawdź', doIt = 'podłącz', lookIt = 'obejrzyj', pour = 'dolej', set = 'ustaw', mPart = '%s (stan %d%%)', oilAsk = 'Poziom zobaczysz na bagnecie',
-    effMotorPart = 'Jak zostawisz: objaw zostanie', effSump = 'Jak zostawisz: skończy się olej, a za tobą będzie ślisko', effExhaust = 'Jak zostawisz: głośno i trochę słabszy silnik', effGearbox = 'Jak zostawisz: biegi będą się blokować', effRadiator = 'Jak zostawisz: silnik się przegrzeje', effWheelPart = 'Jak zostawisz: gorsze prowadzenie', effSmall = 'Jak zostawisz: dalej nie będzie działać',
+    effMotorPart = 'Jak zostawisz: objaw zostanie', effSump = 'Jak zostawisz: skończy się olej, a za tobą będzie ślisko', effExhaust = 'Jak zostawisz: głośno i trochę słabszy silnik', effGearbox = 'Jak zostawisz: będzie coraz gorzej, aż do zacięcia', effRadiator = 'Jak zostawisz: silnik się przegrzeje', effWheelPart = 'Jak zostawisz: gorsze prowadzenie', effSmall = 'Jak zostawisz: dalej nie będzie działać',
     job8 = 'wymienia drążek', job9 = 'naprawia hamulec', job10 = 'wymienia łożysko', job11 = 'pracuje pod autem', job12 = 'ustawia zbieżność', job13 = 'wymienia', job14 = 'szuka usterki',
     gOil = 'Ciśnienie oleju', gWater = 'Woda', gFuel = 'Paliwo', gVolt = 'Napięcie', oilAhead = 'Olej na torze! Cieknie: %s', oilSlip = 'Jedziesz po oleju!', oilOut = 'Skończył się olej, silnik się niszczy!', hotNow = 'Silnik się przegrzewa!',
     winReset = 'Okna na domyślne miejsca', winEdit = 'Ustaw okna (przeciągnij myszą)', winSize = 'Rozmiar okien', winGauge = 'Pokazuj wskaźniki', vrFar = 'VR: odległość okien', vrUp = 'VR: wysokość okien', winHere = 'Przeciągnij mnie myszą',
@@ -319,11 +337,12 @@ L.TEXT = {
     n_coil = 'ignition coils', n_plugs = 'spark plugs', n_filter = 'air filter', n_turbo = 'turbocharger', n_pump = 'fuel pump', n_alternator = 'alternator', n_radiator = 'radiator', n_motor = 'engine', n_oil = 'oil',
     n_exhaust = 'exhaust', n_sump = 'oil sump', n_gearbox = 'gearbox', n_rod = 'tie rod', n_brake = 'brake', n_bearing = 'wheel bearing', n_puncture = 'punctured tyre', n_lights = 'lights', n_wipers = 'wipers', n_drs = 'DRS',
     q_misfire = 'engine misfires', q_weak = 'engine lacks power', q_cutout = 'engine cuts out at full throttle', q_volts = 'voltage is dropping', q_hot = 'engine runs hot', q_loud = 'loud exhaust', q_leak = 'oil leak', q_gears = 'gears get stuck',
+    b_stuck = 'gearbox is jamming', b_stuck2 = 'gearbox stuck in gear %d', b_nogear = 'gear %d does not engage', b_popout = 'gear %d pops out', boxGrind = 'The gearbox is grinding, pit before it jams', boxStuck = 'Gearbox stuck in gear %d!', boxNo = 'Gear %d does not engage, skip it', boxPop = 'Gear %d popped out!', t_stuck = 'gearbox: jam', t_nogear = 'gearbox: dead gear', t_popout = 'gearbox: gear pops out',
     q_crooked = 'steering wheel off centre', q_brakes = 'pulls under braking', q_hum = 'a wheel is humming', q_slowflat = 'slow puncture', q_dark = 'lights are out', q_wiper = 'wipers are out', q_drsOff = 'DRS is out',
     y_ign = 'ignition', y_air = 'air intake', y_feed = 'fuel supply', y_power = 'charging', y_cool = 'cooling',
     signs = 'Symptom: %s', scanDone = 'The computer points to: %s', scanNone = 'The computer finds no engine faults', cond = '%s: condition %d%%', lookOk = '%s: wheel is fine', lookBad = '%s: %s', still = 'Fault still there: %s', stillShort = 'the symptom is still there',
     mScan = 'Diagnostic computer', mLook = 'Inspect all wheels', mOil = 'Top up the oil', mToe = 'Toe: %s', check = 'check', doIt = 'plug in', lookIt = 'inspect', pour = 'top up', set = 'set', mPart = '%s (condition %d%%)', oilAsk = 'The dipstick shows the level',
-    effMotorPart = 'If you leave it: the symptom stays', effSump = 'If you leave it: you run out of oil and leave a slick', effExhaust = 'If you leave it: loud and slightly less power', effGearbox = 'If you leave it: gears keep getting stuck', effRadiator = 'If you leave it: the engine overheats', effWheelPart = 'If you leave it: worse handling', effSmall = 'If you leave it: it stays broken',
+    effMotorPart = 'If you leave it: the symptom stays', effSump = 'If you leave it: you run out of oil and leave a slick', effExhaust = 'If you leave it: loud and slightly less power', effGearbox = 'If you leave it: it keeps getting worse', effRadiator = 'If you leave it: the engine overheats', effWheelPart = 'If you leave it: worse handling', effSmall = 'If you leave it: it stays broken',
     job8 = 'replacing a tie rod', job9 = 'repairing a brake', job10 = 'replacing a wheel bearing', job11 = 'working under the car', job12 = 'setting the toe', job13 = 'replacing', job14 = 'looking for the fault',
     gOil = 'Oil pressure', gWater = 'Water', gFuel = 'Fuel', gVolt = 'Voltage', oilAhead = 'Oil on track! Leaking: %s', oilSlip = 'You are driving on oil!', oilOut = 'No oil left, the engine is wearing out!', hotNow = 'The engine is overheating!',
     winReset = 'Windows back to default places', winEdit = 'Arrange windows (drag with the mouse)', winSize = 'Window size', winGauge = 'Show the gauges', vrFar = 'VR: window distance', vrUp = 'VR: window height', winHere = 'Drag me with the mouse',
@@ -4509,7 +4528,7 @@ end
 
 function Q.rnd() return math.random() end
 
-function Q.add(id, wheel)
+function Q.add(id, wheel, kind)
   local f = L.FAULT[id]
   local sure = f.open or cfg.DIAGNOSTICS == 'EASY'
   if wheel then
@@ -4520,6 +4539,7 @@ function Q.add(id, wheel)
     if D.fault[id] then return end
     D.fault[id] = true
     D.cond[id], D.seen[id] = nil, nil
+    if id == 'gearbox' then Q.boxNew(kind) end
     if sure then D.known[id] = true end
   end
   dismissed = false
@@ -4559,6 +4579,99 @@ function Q.crash()
   end
 end
 
+-- Skrzynia biegów -----------------------------------------------------------------------------------------
+
+function Q.topGear() return math.max(4, math.min(10, Q.field(my, 'gearCount', 6))) end
+
+function Q.boxNew(kind)
+  if not kind then
+    local list = {}
+    for _, b in ipairs(L.BOX) do if cfg.on[b[1]] then list[#list + 1] = b[1] end end
+    kind = list[math.min(#list, 1 + math.floor(Q.rnd() * #list))] or 'stuck'
+  end
+  local top = Q.topGear()
+  D.box = { kind = kind, shifts = 0, gear = kind ~= 'stuck' and math.min(top - 1, 2 + math.floor(Q.rnd() * (top - 2))) or nil, last = Q.field(my, 'gear', 0) }
+end
+
+function Q.boxName()
+  local b = D.box
+  if not b then return partName('gearbox') end
+  if b.kind == 'stuck' then return b.gear and T('b_stuck2', b.gear) or T('b_stuck') end
+  return T('b_' .. b.kind, b.gear)
+end
+
+function Q.lever() -- drążek H? wtedy bieg wybiera sama ręka kierowcy i skrypt tylko wyrzuca na luz
+  if Q.hLever == nil then
+    local ok, v = pcall(function() return ac.INIConfig.controlsConfig():get('SHIFTER', 'ACTIVE', 0) end)
+    Q.hLever = ok and tonumber(v) == 1 or false
+  end
+  return Q.hLever
+end
+
+function Q.toGear(g) Q.call('engageGear', 0, g) end
+function Q.grind(vol) S.play('strip', my.position, vol or 0.9) end
+
+function Q.gears(gas, speed)
+  local b, gear = D.box, Q.field(my, 'gear', 0)
+  if not b or not D.fault.gearbox then return end
+  local shifted = gear ~= b.last
+  if shifted and gear > 0 and speed > 5 then b.shifts = b.shifts + 1 end
+  if b.kind == 'stuck' then
+    if b.gear then
+      -- trzyma tylko na zaciętym biegu: gdy gra wrzuci luz (np. po teleporcie), kierowca może znów ruszyć
+      if gear == b.gear then Q.call('lockUserGearboxFor', 0.3) elseif gear > 0 then b.gear = gear end
+    elseif shifted and gear > 0 and speed > 15 then
+      if b.shifts > 0 and b.shifts <= 3 then Q.grind(0.6); Q.call('lockUserGearboxFor', 0.5) end
+      if b.shifts == 1 then say(T('boxGrind'), 5, YELLOW) end
+      if Q.rnd() < L.boxChance('stuck', b.shifts) then
+        b.gear = gear
+        Q.call('lockUserGearboxFor', 0.3)
+        Q.grind()
+        say(T('boxStuck', gear), 6, RED)
+        log('gearbox stuck in ' .. gear)
+      end
+    end
+  elseif b.kind == 'nogear' then
+    if gear ~= b.gear then
+      b.dead = nil
+      if gear > 0 then b.from = gear end
+      if b.skip and now > b.skip then
+        b.skip = nil
+        if gear == 0 and not Q.lever() then Q.toGear(L.skipGear(b.gear, b.from or 1, Q.topGear())) end
+      end
+    elseif shifted then
+      if Q.rnd() < L.boxChance('nogear', b.shifts) then
+        b.dead = now
+        Q.grind()
+        say(T('boxNo', gear), 3, RED)
+        Q.toGear(0)
+        if not Q.lever() then b.skip = now + 0.35 end
+      end
+    end
+    if b.dead and gear == b.gear then Q.cut(0.12) end -- gra nie wyrzuciła biegu: wtedy po prostu nie ciągnie
+  else
+    if gear == b.gear and gas > 0.5 and speed > 20 then
+      b.wait = b.wait or now + math.max(1.2, 5 - 0.35 * b.shifts) * (0.6 + 0.8 * Q.rnd())
+      if now > b.wait then
+        b.wait, b.shifts = nil, b.shifts + 1
+        b.out = now
+        Q.grind(0.7)
+        say(T('boxPop', gear), 2.5, RED)
+        Q.toGear(0)
+      end
+    elseif gear ~= b.gear then b.wait = nil end
+    if b.out then
+      if gear == b.gear and now - b.out < 0.6 then Q.cut(0.12) end
+      if now - b.out > 0.8 then
+        -- w sekwencyjnej z luzu weszłaby jedynka, więc ten sam bieg wraca po chwili sam
+        if gear == 0 and not Q.lever() then Q.toGear(b.gear) end
+        b.out = nil
+      end
+    end
+  end
+  b.last = gear
+end
+
 function Q.random(dt) -- awarie losowe: tylko podczas jazdy
   if not cfg.byLuck or my.speedKmh < 40 or my.isInPitlane or L.faultCount(D) >= 3 then return end
   Q.luck = (Q.luck or 0) + dt
@@ -4578,7 +4691,7 @@ end
 function Q.list(t, onlySigns)
   local said = {}
   local function one(id, known, wheel)
-    local text = known and not onlySigns and partName(id) .. (wheel and ' (' .. T('w' .. wheel) .. ')' or '') or T('q_' .. L.FAULT[id].sign)
+    local text = known and not onlySigns and (id == 'gearbox' and Q.boxName() or partName(id)) .. (wheel and ' (' .. T('w' .. wheel) .. ')' or '') or T('q_' .. L.FAULT[id].sign)
     if not said[text] then said[text] = true; t[#t + 1] = text end
   end
   for _, f in ipairs(L.FAULTS) do if D.fault[f.id] then one(f.id, D.known[f.id]) end end
@@ -4618,7 +4731,7 @@ function Q.fixed(st)
     if id == 'rod' and D.straight[i] then D.susp[i], D.straight[i], R.fix.susp[i] = 0, nil, true end
     return
   end
-  if id == 'sump' and D.fault.sump then R.sealed = true end
+  if id == 'gearbox' then D.box = nil end
   if id == 'radiator' then D.heat = 0 end
   if id == 'alternator' then D.volts = 1 end
   if id == 'lights' or id == 'alternator' then Q.lightsBack = Q.dark; Q.dark = nil end
@@ -4700,7 +4813,7 @@ function Q.rows(plan, row, yesNo)
   end
   if D.oil < 0.98 or D.fault.sump then row(T('mOil'), { { 'new', T('pour') }, { false, T('leave') } }, function() return plan.bay.oil or false end, function(x) plan.bay.oil = x or nil end, 'effMotorPart') end
   for _, id in ipairs(L.UNDER) do
-    if D.fault[id] then yesNo(partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big), function() return plan.under[id] or false end, function(v) plan.under[id] = v or nil end, id == 'sump' and 'effSump' or id == 'exhaust' and 'effExhaust' or 'effGearbox') end
+    if D.fault[id] then yesNo((id == 'gearbox' and Q.boxName() or partName(id)):gsub('^[%l\196\197\195][\128-\191]?', L.big), function() return plan.under[id] or false end, function(v) plan.under[id] = v or nil end, id == 'sump' and 'effSump' or id == 'exhaust' and 'effExhaust' or 'effGearbox') end
   end
   for _, id in ipairs(L.SMALL) do
     if D.fault[id] then yesNo(partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big), function() return plan.small[id] or false end, function(v) plan.small[id] = v or nil end, 'effSmall') end
@@ -4758,9 +4871,7 @@ function Q.drive(dt, steal) -- zwraca, o ile przesunąć kierownicę
   if D.oil < 0.3 then loss = loss + 0.3 * (1 - D.oil / 0.3) end
   if f.alternator and D.volts < 0.25 and gas > 0.15 and now > (Q.nextVolt or 0) then Q.cut(0.12); Q.nextVolt = now + 0.4 + Q.rnd() end
   Q.weaken(loss)
-  local gear = Q.field(my, 'gear', 0)
-  if f.gearbox and gear ~= Q.gear and speed > 15 and Q.rnd() < 0.3 then Q.call('lockUserGearboxFor', 0.8 + Q.rnd()) end -- bieg się zakleszczył
-  Q.gear = gear
+  if f.gearbox then Q.gears(gas, speed) end
   for i = 0, 3 do
     local w, side = D.wheel[i], i % 2 == 0 and -1 or 1
     if w.rod then offset = offset + side * (i < 2 and 0.03 or 0.015) * moving
@@ -5655,7 +5766,8 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     if ui.button(T('testAll')) then simulate(true, true, true) end
     if ui.button(T('testClear')) then clearAll(); writeBody() end
     ui.text(T('testFault'))
-    for _, f in ipairs(L.FAULTS) do if not f.game and cfg.on[f.id] and ui.button(partName(f.id)) then Q.add(f.id, f.at == 'wheel' and 1 or nil); dismissed = false end end
+    for _, b in ipairs(L.BOX) do if cfg.on[b[1]] and ui.button(T('t_' .. b[1])) then Q.fixed({ fix = 'gearbox' }); Q.add('gearbox', nil, b[1]) end end
+    for _, f in ipairs(L.FAULTS) do if not f.game and f.id ~= 'gearbox' and cfg.on[f.id] and ui.button(partName(f.id)) then Q.add(f.id, f.at == 'wheel' and 1 or nil); dismissed = false end end
   end
   return false
 end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(320, 460))

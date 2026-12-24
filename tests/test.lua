@@ -186,7 +186,7 @@ local function boot(opt)
   ac.getServerIP = function() return '51.83.129.237' end; ac.getServerPortHTTP = function() return 8103 end
   web = { post = function(url, h, body, f) E.posts[#E.posts + 1] = { url = url, d = body }; f(opt.weberr, { status = opt.webstatus or 200, body = { rec = opt.webrec or '' } }) end, loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
   physics = {}
-  for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering', 'forceUserThrottleFor', 'setCarRestrictor', 'lockUserGearboxFor', 'allowCarDRS' }) do physics[n] = call(n) end
+  for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering', 'forceUserThrottleFor', 'setCarRestrictor', 'lockUserGearboxFor', 'allowCarDRS', 'engageGear' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
   if not opt.old then
     physics.setTyresCompound = call('compound')
@@ -661,7 +661,7 @@ local function fix(o)
   boot({ jack = o.jack ~= false, cfg = cfg2, vr = o.vr })
   E.car.rpm, E.car.rpmLimiter, E.car.gas, E.car.brake, E.car.gear, E.car.turboCount, E.car.drsPresent, E.car.waterTemperature, E.car.isOpenWheeler = 6000, 7000, 1, 0, 3, 1, true, 90, o.open or false
   E.nodes[#E.nodes + 1] = { 'HOOD', { 'HOOD' }, vec3(), { vec3(-0.5, 0.8, o.open and -1 or 1), vec3(0.5, 0.8, o.open and -1 or 1), vec3(0, 0.85, o.open and -0.5 or 1.5) }, { 0, 1, 2 }, 80 }
-  run(0.2); for _, id in ipairs(o.faults) do E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil end
+  run(0.2); for _, id in ipairs(o.faults) do E.click = L.TEXT.PL[id == 'gearbox' and 't_stuck' or 'n_' .. id]; E.panel(); E.click = nil end
   if o.before then o.before() end
   park(); run(0.3)
   local on, wait, n, seen, pumps, toeSeen = false, 0, 0, {}, {}, false
@@ -728,6 +728,30 @@ for _, lv in ipairs({ 'LATWY', 'TRUDNY', 'EKSPERT' }) do for _, open in ipairs({
   local ok = fix({ faults = { 'coil', 'plugs', 'radiator', 'sump', 'exhaust', 'rod', 'brake' }, level = lv, open = open, time = 600 }); check('dużo naraz: ' .. lv .. (open and ' bolid' or ''), ok); check('nic nie zostało: ' .. lv, broken().cut == 0)
 end end
 do local ok = fix({ faults = { 'bearing', 'rod' }, diag = 'TRUDNA' }); check('oględziny kół', ok and broken().steer == 0) end
+do -- skrzynia: trzy usterki
+  local function on(t) local r = L.faultSet(t); return (r.stuck and 's' or '') .. (r.nogear and 'n' or '') .. (r.popout and 'p' or '') .. (r.gearbox and 'G' or '') end
+  check('nazwy skrzyni', on('zacięcie') == 'sG' and on('bieg, wyskakuje') == 'npG' and on('skrzynia') == 'snpG' and on('WSZYSTKO') == 'snpG' and on('WSZYSTKO, -skrzynia') == '' and on('WSZYSTKO, -bieg') == 'spG' and on('SREDNIE') == '')
+  check('szansa rośnie', L.boxChance('stuck', 1) == 0 and L.boxChance('stuck', 10) > 0.3 and L.boxChance('nogear', 9) == 1); check('omijanie', L.skipGear(3, 2, 6) == 4 and L.skipGear(3, 4, 6) == 2 and L.skipGear(6, 5, 6) == 5 and L.skipGear(1, 2, 6) == 1)
+  local function box(kind, engage, lever)
+    boot({ cfg = { FAULTS = 'WSZYSTKO', FAULT_CHANCE = 0, TEST_MODE = 1 } }); E.car.rpm, E.car.rpmLimiter, E.car.gas, E.car.gear, E.car.gearCount, E.car.speedKmh, E.locked = 6000, 7000, 1, 2, 6, 120, 0
+    ac.INIConfig = { controlsConfig = function() return { get = function() return lever and 1 or 0 end } end }
+    if engage then physics.engageGear = function(_, g) E.car.gear = g; E.engaged = g end end
+    physics.lockUserGearboxFor = function(t) E.locked = E.t + t end
+    run(0.2); E.click = L.TEXT.PL['t_' .. kind]; E.panel(); E.click = nil; run(0.1)
+  end
+  local function shift(g) if E.t > E.locked then E.car.gear = g; return true end end
+  box('stuck'); local msg; for k = 1, 200 do shift(k % 2 == 0 and 3 or 4); run(0.7, function() msg = msg or table.concat(E.text, '|'):match('Skrzynia zacięta na (%d)') end); if msg then break end end
+  check('zacięcie: ' .. tostring(msg), msg and tonumber(msg) == E.car.gear); local g = E.car.gear; for _ = 1, 50 do shift(5); run(0.1) end; check('zostaje na jednym biegu', E.car.gear == g); E.car.gear = 0; run(0.5); check('luz po teleporcie nie blokuje', E.t > E.locked)
+  shift(1); run(0.3); check('znów zacięta, ale da się ruszyć', E.t < E.locked)
+  for _, engage in ipairs({ true, false }) do
+    box('nogear', engage); local bad; for k = 1, 400 do local want = 2 + k % 4; shift(want); run(0.2); local n = table.concat(E.text, '|'):match('Nie wchodzi (%d)'); if n then bad = tonumber(n); break end end
+    check('bieg nie wchodzi: ' .. tostring(bad), bad and bad >= 2 and bad <= 5)
+    if engage then run(0.5); check('sekwencyjna przeskakuje: ' .. E.car.gear, math.abs(E.car.gear - bad) == 1) else E.calls = {}; for _ = 1, 12 do E.car.gear = 1; run(0.1); E.car.gear = bad; run(0.1) end; run(1); check('bez zmiany biegu: nie ciągnie', calls('forceUserThrottleFor') > 20) end
+  end
+  box('nogear', true, true); local ok; for k = 1, 400 do shift(2 + k % 4); run(0.2); if shown('Nie wchodzi') then run(1); ok = E.car.gear == 0; break end end; check('drążek H: luz', ok)
+  box('popout', true); local gone, back; run(60, function() if E.car.gear == 0 then gone = true elseif gone then back = E.car.gear; return true end; if not gone and math.floor(E.t / 9) ~= E.slot then E.slot = math.floor(E.t / 9); E.car.gear = 2 + E.slot % 4 end end); check('wyskakuje i wraca', gone and back and back >= 2 and back <= 5)
+  boot({ cfg = { FAULTS = 'bieg', TEST_MODE = 1 } }); local names = {}; local b = ui.button; ui.button = function(t) names[t] = true end; E.panel(); ui.button = b; check('tylko wybrana usterka', names[L.TEXT.PL.t_nogear] and not names[L.TEXT.PL.t_stuck] and not names[L.TEXT.PL.n_coil])
+end
 do -- przejazd w VR nie może się wywalić
   boot({ vr = true, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); E.car.rpm = 3000; E.car.driverEyePosition = vec3(0.3, 1, -0.2); run(1); check('VR: wskaźniki', E.quads > 0)
 end

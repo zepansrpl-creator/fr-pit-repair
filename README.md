@@ -1,4 +1,4 @@
-# FR Pit Repair 0.12.0 (wersja testowa)
+# FR Pit Repair 0.13.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -69,7 +69,10 @@ Poziom wybiera administrator w `DIFFICULTY`, więc na całym serwerze jest taki 
 | `alternator` | wszystko | spada napięcie, gasną światła, w końcu silnik przerywa | pod maską |
 | `wydech` | wszystko | bardzo głośno, trochę mniej mocy | od spodu, w bolidzie z góry |
 | `wyciek` | wszystko | spada ciśnienie oleju, za autem zostają śliskie plamy | od spodu, potem dolewka |
-| `skrzynia` | wszystko | biegi się blokują | od spodu |
+| `zaciecie` | wszystko | skrzynia zgrzyta, a po kilku zmianach zostaje na biegu, na którym jedziesz | od spodu |
+| `bieg` | wszystko | jeden bieg czasem, a potem nigdy nie wchodzi; w sekwencyjnej skrypt go przeskakuje, z drążkiem H zostaje luz | od spodu |
+| `wyskakuje` | wszystko | jeden bieg wypada na luz pod gazem, coraz częściej | od spodu |
+| `skrzynia` | wszystko | włącza trzy powyższe | od spodu |
 | `hamulec` | wszystko | ściąga i słabiej hamuje | przy zdjętym kole |
 | `lozysko` | wszystko | huczy koło, mniej przyczepności | przy zdjętym kole |
 | `swiatla`, `wycieraczki`, `drs` | wszystko | nie działają | przy aucie |
@@ -209,7 +212,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.12.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.13.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -247,6 +250,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] Cewka: silnik naprawdę przerywa, a turbo i filtr odbierają odczuwalnie dużo mocy.
 - [ ] Maska się otwiera, a pod nią widać silnik.
 - [ ] Wydech: auto wysoko w górze (4 pompnięcia), mechanik leży pod autem, na torze jest głośno także u innych.
+- [ ] Skrzynia: zacięcie, bieg, który nie wchodzi, i wyskakujący bieg; czy okrążenie zostaje ważne.
 - [ ] Wyciek: plamy widać na asfalcie, a auto z tyłu się na nich ślizga.
 
 ## Znane ograniczenia
@@ -262,6 +266,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.13.0**: trzy usterki skrzyni zamiast losowej blokady: zacięcie na jednym biegu, bieg, który nie wchodzi, i wyskakujący bieg; każda narasta i ma osobną nazwę w `FAULTS`.
 - **0.12.0**: 17 nowych awarii wybieranych przez administratora (`FAULTS`), diagnostyka, otwierana maska i silnik, praca pod autem, wyciek oleju ze śliskimi plamami, głośny wydech, wskaźniki i okna do przesuwania; szyba na klej zamiast momentu; centralna nakrętka pistoletem ok. 500 Nm; sworzeń wahacza; drążek i zbieżność; podnośnik 2 pompnięcia do kół, 4 do pracy od spodu; inni widzą zdjęty zderzak, spojler, szybę i otwartą maskę; listy po przecinku w ustawieniach działają (gra oddawała tylko pierwszą pozycję).
 - **0.11.0**: cztery poziomy trudności wybierane przez administratora (`DIFFICULTY`), każdy z osobną tabelą najszybszych napraw.
 - **0.10.0**: bolidy: nos schodzi w całości razem z przednim skrzydłem, śruby są na łączeniu nosa z kadłubem; tylne skrzydło z płytami bocznymi wymienia się osobno (sprawdzone na modelach sześciu bolidów).
