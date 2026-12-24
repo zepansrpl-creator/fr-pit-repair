@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.11.0'
+local VERSION = '0.12.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -15,6 +15,17 @@ local L = { VERSION = VERSION }
 
 L.DEFAULTS = {
   LANGUAGE = 'EN',         -- EN albo PL (kierowca może przełączyć u siebie)
+  FAULTS = 'PROSTE',       -- jakie awarie mogą wystąpić: PROSTE, SREDNIE, WSZYSTKO albo lista nazw po przecinku; minus wyłącza, np. 'WSZYSTKO, -skrzynia'
+  FAULTS_FROM = 'BLEDY',   -- skąd się biorą: BLEDY = z uderzeń i przekręcania silnika, LOSOWE = same z siebie, OBA
+  FAULT_CHANCE = 1,        -- mnożnik szansy na awarię po uderzeniu (0.5 = o połowę rzadziej)
+  FAULT_MINUTES = 25,      -- LOSOWE: średnio co ile minut jazdy coś się psuje
+  DIAGNOSTICS = 'KOMPUTER', -- LATWA = od razu wiadomo co, KOMPUTER = wskazuje układ, TRUDNA = same objawy
+  GAUGES = 1,              -- 1 = okno z ciśnieniem oleju, temperaturą wody i paliwem
+  OIL_SLIP = 40,           -- ile procent przyczepności zabiera plama oleju (0 = nie jest ślisko)
+  OIL_MINUTES = 5,         -- po ilu minutach plama znika
+  OIL_EMPTY_MIN = 4,       -- po ilu minutach jazdy z wyciekiem kończy się olej
+  OIL_WARNING = 1,         -- 1 = ostrzeżenie przed plamą i nazwisko kierowcy, z którego auta cieknie
+  HOOD_PART = '?HOOD?, ?BONNET?, ?COFANO?, ?CAPOT?, ?ENGINE_COVER?, ?ENGINECOVER?', -- nazwy maski w modelu auta
   DIFFICULTY = 'NORMAL',   -- poziom trudności: EASY, NORMAL, HARD, EXPERT (albo LATWY, NORMALNY, TRUDNY, EKSPERT)
   NUTS = 5,                -- nakrętki na koło, gdy nie da się ich odczytać z modelu auta (1 = centralna)
   NUTS_CARS = '',          -- liczba śrub dla wybranych aut, np. 'ks_porsche*:5, rss_gt*:1'
@@ -32,8 +43,10 @@ L.DEFAULTS = {
   FRONT_PART = '?FRONT_BUMPER?, ?BUMPER_FRONT?, ?BUMPER_F, ?BUMPER_F_?', -- nazwy części w modelu auta
   REAR_PART = '?REAR_BUMPER?, ?BUMPER_REAR?, ?BUMPER_R, ?BUMPER_R_?',
   USE_JACK = 1,            -- 1 = przed zdjęciem koła trzeba podnieść auto podnośnikiem
-  JACK_PUMPS = 6,          -- ile razy trzeba pompnąć
-  JACK_LIFT_M = 0.1,       -- na ile metrów unosi się auto
+  JACK_PUMPS = 2,          -- ile razy trzeba pompnąć do wymiany kół
+  JACK_PUMPS_HIGH = 4,     -- ile razy, gdy auto musi być wyżej (praca od spodu)
+  JACK_LIFT_M = 0.1,       -- na ile metrów unosi się auto do wymiany kół
+  JACK_HIGH_M = 0.2,       -- na ile metrów do pracy od spodu
   CUT_BUMPERS = 1,         -- 1 = gdy zderzak jest wtopiony w karoserię, skrypt wycina go z modelu
   FRONT_CUT_M = 0,         -- wysokość cięcia przedniego zderzaka (metry od ziemi), 0 = dobierz do auta
   REAR_CUT_M = 0,          -- to samo dla tylnego
@@ -49,21 +62,21 @@ L.DEFAULTS = {
   SHOW_OTHERS = 1,         -- 1 = inni widzą i słyszą naprawę
   CHAT = 1,                -- 1 = podsumowanie naprawy na czacie
   RECORDS = 1,             -- 1 = tabela najszybszych napraw
-  RECORDS_SEASON = 1,      -- zmień numer, żeby zacząć tabelę od zera
+  RECORDS_SEASON = 2,      -- zmień numer, żeby zacząć tabelę od zera
   RECORDS_URL = 'https://frpr.zepansrpl.workers.dev', -- strona z tabelą, puste = tabela tylko w grze
   SOUNDS = 1,              -- 1 = dźwięki
-  SOUNDS_URL = 'https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/sounds_v1.zip',
+  SOUNDS_URL = 'https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/sounds_v2.zip',
   TEST_MODE = 0,           -- 1 = przyciski symulacji kraksy w panelu
 }
 
--- Poziomy trudności. ok, over = zielone pole momentu (Nm), speed = jak szybko rośnie, pumps = mnożnik pompowania,
+-- Poziomy trudności. ok, over = zielone pole momentu (Nm), speed = jak szybko rośnie,
 -- stop = klucz sam puszcza w dobrym momencie, pick = następną śrubę kierowca wybiera sam, cross = koło dokręca się na krzyż,
 -- bolts = śruby zderzaka, spojlera, wahacza i szyby też dokręca się z momentem, blind = bez zielonego pola i podpowiedzi, sama liczba Nm
 L.LEVELS = {
-  EASY = { ok = 90, over = 135, speed = 80, pumps = 0.6, stop = true },
-  NORMAL = { ok = 100, over = 130, speed = 95, pumps = 1 },
-  HARD = { ok = 104, over = 122, speed = 120, pumps = 1.4, pick = true, cross = true, bolts = true },
-  EXPERT = { ok = 105, over = 121, speed = 110, pumps = 1.8, pick = true, cross = true, bolts = true, blind = true },
+  EASY = { ok = 90, over = 135, speed = 80, stop = true },
+  NORMAL = { ok = 100, over = 130, speed = 95 },
+  HARD = { ok = 104, over = 122, speed = 120, pick = true, cross = true, bolts = true },
+  EXPERT = { ok = 105, over = 121, speed = 110, pick = true, cross = true, bolts = true, blind = true },
 }
 L.LEVEL_NAMES = { LATWY = 'EASY', ['ŁATWY'] = 'EASY', NORMALNY = 'NORMAL', TRUDNY = 'HARD', EKSPERT = 'EXPERT', ['1'] = 'EASY', ['2'] = 'NORMAL', ['3'] = 'HARD', ['4'] = 'EXPERT' }
 
@@ -83,6 +96,99 @@ function L.wrongOrder(i, last, n, done)
   return false
 end
 
+-- Awarie. at: gdzie się je naprawia (engine = pod maską, under = od spodu, wheel = przy kole, small = drobne), sys: układ, który wskaże
+-- komputer, open: awaria jest oczywista bez diagnostyki, sign: objaw. game: uszkodzenia, które liczy sama gra.
+-- n, off, on: ile śrub i ile sekund na każdą, nm: jaka część zwykłego momentu (świeca 0.22 = ok. 25 Nm)
+L.FAULTS = {
+  { id = 'bumper', pl = 'zderzak', level = 1, game = true }, { id = 'arm', pl = 'wahacz', level = 1, game = true }, { id = 'motor', pl = 'silnik', level = 1, game = true },
+  { id = 'wing', pl = 'skrzydlo', level = 1, game = true }, { id = 'glass', pl = 'szyba', level = 1, game = true },
+  { id = 'coil', pl = 'cewka', level = 2, at = 'engine', sys = 'ign', sign = 'misfire', n = 4, off = 0.35, on = 0.35, nm = 0.09 },
+  { id = 'plugs', pl = 'swiece', level = 2, at = 'engine', sys = 'ign', sign = 'misfire', n = 4, off = 0.8, on = 0.8, nm = 0.22 },
+  { id = 'filter', pl = 'filtr', level = 2, at = 'engine', sys = 'air', sign = 'weak', n = 2, off = 0.4, on = 0.4, clips = true },
+  { id = 'turbo', pl = 'turbo', level = 3, at = 'engine', sys = 'air', sign = 'weak', n = 3, off = 0.9, on = 0.9, nm = 0.3 },
+  { id = 'pump', pl = 'pompa', level = 3, at = 'engine', sys = 'feed', sign = 'cutout', n = 2, off = 0.7, on = 0.7, nm = 0.2 },
+  { id = 'alternator', pl = 'alternator', level = 3, at = 'engine', sys = 'power', sign = 'volts', open = true, n = 2, off = 0.8, on = 0.8, nm = 0.4 },
+  { id = 'radiator', pl = 'chlodnica', level = 2, at = 'engine', sys = 'cool', sign = 'hot', open = true, n = 4, off = 0.6, on = 0.6, nm = 0.2 },
+  { id = 'exhaust', pl = 'wydech', level = 3, at = 'under', sign = 'loud', open = true, n = 3, off = 0.9, on = 0.9, nm = 0.45 },
+  { id = 'sump', pl = 'wyciek', level = 3, at = 'under', sign = 'leak', open = true, n = 4, off = 0.6, on = 0.6, nm = 0.22 },
+  { id = 'gearbox', pl = 'skrzynia', level = 3, at = 'under', sign = 'gears', open = true, n = 4, off = 1, on = 1, nm = 0.6 },
+  { id = 'rod', pl = 'drazek', level = 2, at = 'wheel', sign = 'crooked' },
+  { id = 'brake', pl = 'hamulec', level = 3, at = 'wheel', sign = 'brakes' },
+  { id = 'bearing', pl = 'lozysko', level = 3, at = 'wheel', sign = 'hum' },
+  { id = 'puncture', pl = 'kapec', level = 2, at = 'wheel', sign = 'slowflat', open = true },
+  { id = 'lights', pl = 'swiatla', level = 3, at = 'small', sign = 'dark', open = true }, { id = 'wipers', pl = 'wycieraczki', level = 3, at = 'small', sign = 'wiper', open = true },
+  { id = 'drs', pl = 'drs', level = 3, at = 'small', sign = 'drsOff', open = true },
+}
+L.FAULT = {}
+for _, f in ipairs(L.FAULTS) do L.FAULT[f.id] = f end
+-- Części w jednej pracy; kolejność = numer w wiadomościach do kolegów
+L.BAY = { 'coil', 'plugs', 'filter', 'turbo', 'pump', 'alternator', 'radiator', 'motor', 'oil', 'exhaust' }
+L.UNDER = { 'sump', 'exhaust', 'gearbox' }
+L.WHEELS = { 'rod', 'brake', 'bearing' }
+L.SMALL = { 'lights', 'wipers', 'drs' }
+L.PART_NO = {}
+for i, id in ipairs({ 'coil', 'plugs', 'filter', 'turbo', 'pump', 'alternator', 'radiator', 'motor', 'oil', 'exhaust', 'sump', 'gearbox', 'lights', 'wipers', 'drs' }) do L.PART_NO[id] = i; L.PART_NO[i] = id end
+
+L.BIG = { ['ą'] = 'Ą', ['ć'] = 'Ć', ['ę'] = 'Ę', ['ł'] = 'Ł', ['ń'] = 'Ń', ['ó'] = 'Ó', ['ś'] = 'Ś', ['ź'] = 'Ź', ['ż'] = 'Ż' }
+function L.big(c) return L.BIG[c] or c:upper() end -- pierwsza litera na wielką, także polską
+function L.plain(v) -- wielkie litery bez polskich znaków
+  v = tostring(v):gsub('[\196\197\195].', { ['ą'] = 'a', ['ć'] = 'c', ['ę'] = 'e', ['ł'] = 'l', ['ń'] = 'n', ['ó'] = 'o', ['ś'] = 's', ['ź'] = 'z', ['ż'] = 'z',
+    ['Ą'] = 'A', ['Ć'] = 'C', ['Ę'] = 'E', ['Ł'] = 'L', ['Ń'] = 'N', ['Ó'] = 'O', ['Ś'] = 'S', ['Ź'] = 'Z', ['Ż'] = 'Z' })
+  return (v:upper():match('^%s*(.-)%s*$'))
+end
+
+-- Tekst administratora -> { id = true }. Nieznane nazwy trafiają do logu
+function L.faultSet(text)
+  local on, any, bad = {}, false, {}
+  for word in L.plain(text):gmatch('[^,;]+') do
+    word = word:match('^%s*(.-)%s*$')
+    local off = word:match('^%-%s*(.+)$')
+    local w = off or word
+    local top = ({ PROSTE = 1, SIMPLE = 1, SREDNIE = 2, MEDIUM = 2, WSZYSTKO = 3, WSZYSTKIE = 3, ALL = 3 })[w]
+    local hit = top ~= nil or w == 'BRAK' or w == 'OFF' or w == 'NONE'
+    for _, f in ipairs(L.FAULTS) do
+      if top and f.level <= top or w == f.id:upper() or w == f.pl:upper() or w == 'SPOJLER' and f.id == 'wing' then on[f.id], hit = not off or nil, true end
+    end
+    if hit then any = true elseif w ~= '' then bad[#bad + 1] = w:lower() end
+  end
+  if not any then for _, f in ipairs(L.FAULTS) do if f.level == 1 then on[f.id] = true end end end
+  on.bad = bad
+  return on
+end
+
+-- Co psuje uderzenie. ev: { zone = 0-3, hit = km/h } albo { wheel = 0-3, bend = 0-1 } albo { engine = ubyło życia }; rnd() = 0-1
+-- can(id): czy to auto ma taką część i czy administrator pozwala. Zwraca { { id, koło albo nil }, ... }
+function L.hitFaults(ev, can, chance, rnd)
+  local r = {}
+  local function try(id, p, wheel) if can(id) and rnd() < p * chance then r[#r + 1] = { id, wheel } end end
+  if ev.zone then
+    local k = math.max(0, math.min(1, (ev.hit - 15) / 45)) -- od 15 km/h, pełna szansa od 60
+    if ev.zone == 0 then
+      try('radiator', 0.55 * k); try('lights', 0.45 * k)
+      if ev.hit > 35 then try('coil', 0.2 * k); try('alternator', 0.15 * k); try('turbo', 0.15 * k); try('wipers', 0.1 * k) end
+    elseif ev.zone == 1 then
+      try('exhaust', 0.5 * k); try('drs', 0.45 * k)
+      if ev.hit > 35 then try('gearbox', 0.2 * k); try('pump', 0.2 * k) end
+    else try('exhaust', 0.15 * k) end
+    if ev.hit > 45 then try('sump', ev.zone < 2 and 0.4 or 0.25) end -- wyciek tylko po mocnym uderzeniu
+  elseif ev.wheel then
+    local k = math.max(0, math.min(1, ev.bend / 0.35))
+    try('rod', 0.25 + 0.5 * k, ev.wheel); try('puncture', 0.35 * k, ev.wheel); try('brake', 0.2 * k, ev.wheel); try('bearing', 0.3 * k, ev.wheel)
+  elseif ev.engine then
+    local list = {}
+    for _, id in ipairs({ 'plugs', 'coil', 'filter', 'pump', 'turbo' }) do if can(id) then list[#list + 1] = id end end
+    if #list > 0 and rnd() < math.min(1, ev.engine / 100) * 0.9 * chance then r[1] = { list[math.min(#list, 1 + math.floor(rnd() * #list))] } end
+  end
+  return r
+end
+
+-- Wskaźniki: ile zostaje z ciśnienia oleju przy danym poziomie (0-1)
+function L.oilPressure(rpm, limit, level)
+  local full = 1.2 + 4.3 * math.min(1, rpm / math.max(1000, limit * 0.75))
+  if rpm < 300 then full = 0 end
+  return full * math.max(0, math.min(1, level / 0.45))
+end
+
 function L.readConfig(get)
   local c = {}
   for k, def in pairs(L.DEFAULTS) do
@@ -94,7 +200,13 @@ function L.readConfig(get)
   c.LANGUAGE = tostring(c.LANGUAGE):upper() == 'PL' and 'PL' or 'EN'
   c.NUTS = math.max(1, math.min(8, math.floor(c.NUTS)))
   c.DIFFICULTY = L.setLevel(c.DIFFICULTY)
-  c.JACK_PUMPS = math.max(1, math.min(20, math.floor(c.JACK_PUMPS * L.level.pumps + 0.5)))
+  c.JACK_PUMPS = math.max(1, math.min(20, math.floor(c.JACK_PUMPS)))
+  c.JACK_PUMPS_HIGH = math.max(1, math.min(20, math.floor(c.JACK_PUMPS_HIGH)))
+  c.JACK_HIGH_M = math.max(0.05, math.min(0.25, c.JACK_HIGH_M))
+  c.on = L.faultSet(c.FAULTS)
+  c.FAULTS_FROM = L.plain(c.FAULTS_FROM)
+  c.byHits, c.byLuck = c.FAULTS_FROM ~= 'LOSOWE' and c.FAULTS_FROM ~= 'RANDOM', c.FAULTS_FROM == 'LOSOWE' or c.FAULTS_FROM == 'RANDOM' or c.FAULTS_FROM == 'OBA' or c.FAULTS_FROM == 'BOTH'
+  c.DIAGNOSTICS = ({ LATWA = 'EASY', EASY = 'EASY', TRUDNA = 'HARD', HARD = 'HARD' })[L.plain(c.DIAGNOSTICS)] or 'TOOL'
   c.JACK_LIFT_M = math.max(0.02, math.min(0.2, c.JACK_LIFT_M))
   c.HELP = tostring(c.HELP):upper()
   c.HELP_SPEED = math.max(0, math.min(3, c.HELP_SPEED))
@@ -114,7 +226,7 @@ L.TEXT = {
     boltsOff = 'Odkręć uszkodzoną część', partOff = 'Zdejmij część', partOn = 'Załóż nową część', panel = 'Wymień uszkodzoną część', boltsOn = 'Przykręć nową część',
     engine = 'Napraw silnik', tape = 'Oklej taśmą', tapeHint = '{K}: oklej taśmą (szybciej, ale mniejszy docisk)',
     tap = 'Naciśnij {K}', hold = 'Przytrzymaj {K}', torque = 'Trzymaj {K} i puść na zielonym', release = 'PUŚĆ {K}!', letGo = 'Puść {K}',
-    move = '{K}: inna śruba', moveVR = 'Spójrz na punkt albo dotknij go dłonią', moveMouse = 'Najedź kursorem na punkt',
+    move = '{K}: inna śruba', moveToe = '{K}: kierunek albo nakrętka', moveVR = 'Spójrz na punkt albo dotknij go dłonią', moveMouse = 'Najedź kursorem na punkt',
     nutSwap = 'Wymień zerwane nakrętki', looseWheel = 'luźne koło', quit = '{K}: przerwij', quitNo = 'Najpierw załóż koło i opuść auto',
     w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył', s0 = 'lewa strona', s1 = 'prawa strona',
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
@@ -127,7 +239,7 @@ L.TEXT = {
     menuKeys = 'Góra/dół: wybierz    Lewo/prawo: zmień    {K}: zmień lub zacznij', menuWheel = '{K}: zmień lub zacznij', menuVR = 'Spójrz na wiersz albo użyj gałki. {K}: zmień lub zacznij', menuMouse = 'Kliknij wiersz, żeby zmienić',
     wheelOnNew = 'Załóż nowe koło: %s', wheelOnOld = 'Załóż stare koło',
     wingOff = 'Odkręć spojler', wingOut = 'Zdejmij spojler', wingIn = 'Załóż nowy spojler', wingOn = 'Przykręć spojler',
-    sealOff = 'Przetnij klej szyby', glassOut = 'Wyjmij pękniętą szybę', glassIn = 'Włóż nową szybę', sealOn = 'Wklej szybę',
+    sealOff = 'Przetnij klej szyby', glassOut = 'Wyjmij pękniętą szybę', glassIn = 'Włóż nową szybę', sealOn = 'Nałóż klej na ramę',
     capOff = 'Otwórz wlew paliwa', fuel = 'Tankuj', capOn = 'Zamknij wlew paliwa', fuelHold = 'Trzymaj {K}: tankowanie', about = 'ok. %s',
     effZone = 'Jak zostawisz: gorsza aerodynamika', effArm = 'Jak zostawisz: auto ściąga na bok', effWing = 'Jak zostawisz: mniej przyczepności z tyłu przy dużej prędkości',
     effGlass = 'Jak zostawisz: gorsza widoczność', effEngine = 'Jak zostawisz: słabszy silnik', effLoose = 'Jak zostawisz: ściąga, dłużej hamuje, koło może odpaść', effFlat = 'Jak zostawisz: jedziesz na przebitej oponie',
@@ -139,6 +251,26 @@ L.TEXT = {
     r_wheel = 'Koło', r_arm = 'Koło z wahaczem', r_front = 'Przedni zderzak', r_rear = 'Tylny zderzak', r_side = 'Bok auta', r_wing = 'Spojler', r_glass = 'Przednia szyba',
     chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
+    ballOff = 'Odkręć sworzeń wahacza', ballOn = 'Dokręć sworzeń wahacza', rodOff = 'Odkręć drążek kierowniczy', rodOut = 'Wyjmij krzywy drążek', rodIn = 'Załóż nowy drążek', rodOn = 'Dokręć drążek',
+    discOff = 'Odkręć zacisk hamulca', discOut = 'Zdejmij starą tarczę i klocki', discIn = 'Załóż nową tarczę i klocki', discOn = 'Dokręć zacisk hamulca', bearOff = 'Ściągnij stare łożysko', bearOn = 'Wciśnij nowe łożysko',
+    toe = 'Ustaw zbieżność', toe1 = 'Skręcaj drążek: krótszy', toe2 = 'Skręcaj drążek: dłuższy', toe3 = 'Zablokuj nakrętką', toeHold = '%s, trzymaj {K}', toeNow = 'zbieżność %+.1f mm', toeOk = 'Zbieżność ustawiona: %+.1f mm', toeBad = 'Zbieżność krzywo: %+.1f mm, auto będzie ściągać',
+    glassPress = 'Dociśnij szybę', glue = 'Trzymaj {K} i puść na końcu krawędzi', glueLet = 'KONIEC KRAWĘDZI, PUŚĆ {K}!', glueBad = 'Przerwa w kleju albo nadmiar, popraw tę krawędź', glueOk = 'Równa warstwa kleju',
+    hoodOff = 'Odkręć osłonę silnika', hoodUp = 'Podnieś maskę', hoodDown = 'Zamknij maskę', hoodOn = 'Przykręć osłonę silnika', hoodUpO = 'Zdejmij osłonę silnika', hoodDownO = 'Załóż osłonę silnika',
+    bayCheck = 'Sprawdź: %s', bayOff = 'Odkręć: %s', bayOut = 'Wyjmij: %s', bayIn = 'Załóż nowe: %s', bayOn = 'Dokręć: %s', bayFill = 'Dolej płynu chłodzącego', bayInOld = 'Załóż z powrotem: %s', bayClip = 'Odepnij: %s', bayClipOn = 'Zapnij: %s',
+    oil = 'Dolej oleju', oilHold = 'Trzymaj {K} i patrz na bagnet', oilMin = 'MIN', oilMax = 'MAX', standIn = 'Podstaw podpórkę pod auto', standOut = 'Wyjmij podpórkę', under = 'pod autem',
+    scan = 'Podłącz komputer diagnostyczny', look = 'Obejrzyj koło', smallOff = 'Odkręć: %s', smallOn = 'Załóż i dokręć: %s',
+    n_coil = 'cewki', n_plugs = 'świece', n_filter = 'filtr powietrza', n_turbo = 'turbosprężarka', n_pump = 'pompa paliwa', n_alternator = 'alternator', n_radiator = 'chłodnica', n_motor = 'silnik', n_oil = 'olej',
+    n_exhaust = 'wydech', n_sump = 'miska olejowa', n_gearbox = 'skrzynia biegów', n_rod = 'drążek kierowniczy', n_brake = 'hamulec', n_bearing = 'łożysko koła', n_puncture = 'przebita opona', n_lights = 'światła', n_wipers = 'wycieraczki', n_drs = 'DRS',
+    q_misfire = 'silnik przerywa', q_weak = 'silnik słabnie', q_cutout = 'silnik gaśnie na pełnym gazie', q_volts = 'spada napięcie', q_hot = 'silnik się grzeje', q_loud = 'głośny wydech', q_leak = 'wyciek oleju', q_gears = 'biegi się blokują',
+    q_crooked = 'kierownica stoi krzywo', q_brakes = 'ściąga przy hamowaniu', q_hum = 'huczy koło', q_slowflat = 'schodzi powietrze', q_dark = 'nie działają światła', q_wiper = 'nie działają wycieraczki', q_drsOff = 'nie działa DRS',
+    y_ign = 'zapłon', y_air = 'dolot powietrza', y_feed = 'zasilanie paliwem', y_power = 'ładowanie', y_cool = 'chłodzenie',
+    signs = 'Objaw: %s', scanDone = 'Komputer wskazuje: %s', scanNone = 'Komputer nie widzi błędów silnika', cond = '%s: stan %d%%', lookOk = '%s: koło w porządku', lookBad = '%s: %s', still = 'Usterka została: %s', stillShort = 'objaw nie zniknął',
+    mScan = 'Komputer diagnostyczny', mLook = 'Obejrzyj wszystkie koła', mOil = 'Dolej oleju', mToe = 'Zbieżność: %s', check = 'sprawdź', doIt = 'podłącz', lookIt = 'obejrzyj', pour = 'dolej', set = 'ustaw', mPart = '%s (stan %d%%)', oilAsk = 'Poziom zobaczysz na bagnecie',
+    effMotorPart = 'Jak zostawisz: objaw zostanie', effSump = 'Jak zostawisz: skończy się olej, a za tobą będzie ślisko', effExhaust = 'Jak zostawisz: głośno i trochę słabszy silnik', effGearbox = 'Jak zostawisz: biegi będą się blokować', effRadiator = 'Jak zostawisz: silnik się przegrzeje', effWheelPart = 'Jak zostawisz: gorsze prowadzenie', effSmall = 'Jak zostawisz: dalej nie będzie działać',
+    job8 = 'wymienia drążek', job9 = 'naprawia hamulec', job10 = 'wymienia łożysko', job11 = 'pracuje pod autem', job12 = 'ustawia zbieżność', job13 = 'wymienia', job14 = 'szuka usterki',
+    gOil = 'Ciśnienie oleju', gWater = 'Woda', gFuel = 'Paliwo', gVolt = 'Napięcie', oilAhead = 'Olej na torze! Cieknie: %s', oilSlip = 'Jedziesz po oleju!', oilOut = 'Skończył się olej, silnik się niszczy!', hotNow = 'Silnik się przegrzewa!',
+    winReset = 'Okna na domyślne miejsca', winEdit = 'Ustaw okna (przeciągnij myszą)', winSize = 'Rozmiar okien', winGauge = 'Pokazuj wskaźniki', vrFar = 'VR: odległość okien', vrUp = 'VR: wysokość okien', winHere = 'Przeciągnij mnie myszą',
+    testFault = 'Wywołaj awarię:',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
     test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód i szybę', testRear = 'Rozbij tył', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Wszystko', testClear = 'Wyczyść uszkodzenia',
@@ -151,7 +283,7 @@ L.TEXT = {
     boltsOff = 'Undo the damaged part', partOff = 'Take the part off', partOn = 'Fit the new part', panel = 'Replace the damaged part', boltsOn = 'Bolt the new part on',
     engine = 'Repair the engine', tape = 'Tape it up', tapeHint = '{K}: tape it up (faster, but less downforce)',
     tap = 'Press {K}', hold = 'Hold {K}', torque = 'Hold {K}, let go in the green', release = 'LET GO {K}!', letGo = 'Let go of {K}',
-    move = '{K}: another bolt', moveVR = 'Look at a point or touch it with your hand', moveMouse = 'Point at a bolt',
+    move = '{K}: another bolt', moveToe = '{K}: direction or nut', moveVR = 'Look at a point or touch it with your hand', moveMouse = 'Point at a bolt',
     nutSwap = 'Replace the stripped nuts', looseWheel = 'loose wheel', quit = '{K}: stop', quitNo = 'Fit the wheel and lower the car first',
     w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right', s0 = 'left side', s1 = 'right side',
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
@@ -164,7 +296,7 @@ L.TEXT = {
     menuKeys = 'Up/down: select    Left/right: change    {K}: change or start', menuWheel = '{K}: change or start', menuVR = 'Look at a row or use the stick. {K}: change or start', menuMouse = 'Click a row to change it',
     wheelOnNew = 'Fit the new wheel: %s', wheelOnOld = 'Refit the old wheel',
     wingOff = 'Undo the rear wing', wingOut = 'Take the wing off', wingIn = 'Fit the new wing', wingOn = 'Bolt the wing on',
-    sealOff = 'Cut the windscreen seal', glassOut = 'Take the cracked glass out', glassIn = 'Fit the new windscreen', sealOn = 'Glue the windscreen in',
+    sealOff = 'Cut the windscreen seal', glassOut = 'Take the cracked glass out', glassIn = 'Fit the new windscreen', sealOn = 'Glue the windscreen frame',
     capOff = 'Open the fuel cap', fuel = 'Refuel', capOn = 'Close the fuel cap', fuelHold = 'Hold {K}: refuelling', about = 'about %s',
     effZone = 'If you leave it: worse aerodynamics', effArm = 'If you leave it: the car pulls to one side', effWing = 'If you leave it: less rear grip at high speed',
     effGlass = 'If you leave it: poor visibility', effEngine = 'If you leave it: less power', effLoose = 'If you leave it: pulls, brakes later, the wheel may come off', effFlat = 'If you leave it: you drive on a flat tyre',
@@ -176,6 +308,26 @@ L.TEXT = {
     r_wheel = 'Wheel', r_arm = 'Wheel with arm', r_front = 'Front bumper', r_rear = 'Rear bumper', r_side = 'Side panel', r_wing = 'Rear wing', r_glass = 'Windscreen',
     chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
+    ballOff = 'Undo the ball joint', ballOn = 'Tighten the ball joint', rodOff = 'Undo the tie rod', rodOut = 'Take the bent tie rod out', rodIn = 'Fit the new tie rod', rodOn = 'Tighten the tie rod',
+    discOff = 'Undo the brake caliper', discOut = 'Take the old disc and pads off', discIn = 'Fit the new disc and pads', discOn = 'Tighten the brake caliper', bearOff = 'Pull the old bearing', bearOn = 'Press the new bearing in',
+    toe = 'Set the toe', toe1 = 'Turn the tie rod: shorter', toe2 = 'Turn the tie rod: longer', toe3 = 'Lock it with the nut', toeHold = '%s, hold {K}', toeNow = 'toe %+.1f mm', toeOk = 'Toe set: %+.1f mm', toeBad = 'Toe is off: %+.1f mm, the car will pull',
+    glassPress = 'Press the windscreen down', glue = 'Hold {K}, let go at the end of the edge', glueLet = 'END OF THE EDGE, LET GO {K}!', glueBad = 'Gap or too much glue, redo this edge', glueOk = 'Even bead of glue',
+    hoodOff = 'Undo the engine cover', hoodUp = 'Open the bonnet', hoodDown = 'Close the bonnet', hoodOn = 'Bolt the engine cover on', hoodUpO = 'Take the engine cover off', hoodDownO = 'Fit the engine cover',
+    bayCheck = 'Check: %s', bayOff = 'Undo: %s', bayOut = 'Take out: %s', bayIn = 'Fit new: %s', bayOn = 'Tighten: %s', bayFill = 'Top up the coolant', bayInOld = 'Refit: %s', bayClip = 'Unclip: %s', bayClipOn = 'Clip on: %s',
+    oil = 'Top up the oil', oilHold = 'Hold {K} and watch the dipstick', oilMin = 'MIN', oilMax = 'MAX', standIn = 'Put the stand under the car', standOut = 'Take the stand out', under = 'under the car',
+    scan = 'Plug in the diagnostic computer', look = 'Inspect the wheel', smallOff = 'Undo: %s', smallOn = 'Fit and tighten: %s',
+    n_coil = 'ignition coils', n_plugs = 'spark plugs', n_filter = 'air filter', n_turbo = 'turbocharger', n_pump = 'fuel pump', n_alternator = 'alternator', n_radiator = 'radiator', n_motor = 'engine', n_oil = 'oil',
+    n_exhaust = 'exhaust', n_sump = 'oil sump', n_gearbox = 'gearbox', n_rod = 'tie rod', n_brake = 'brake', n_bearing = 'wheel bearing', n_puncture = 'punctured tyre', n_lights = 'lights', n_wipers = 'wipers', n_drs = 'DRS',
+    q_misfire = 'engine misfires', q_weak = 'engine lacks power', q_cutout = 'engine cuts out at full throttle', q_volts = 'voltage is dropping', q_hot = 'engine runs hot', q_loud = 'loud exhaust', q_leak = 'oil leak', q_gears = 'gears get stuck',
+    q_crooked = 'steering wheel off centre', q_brakes = 'pulls under braking', q_hum = 'a wheel is humming', q_slowflat = 'slow puncture', q_dark = 'lights are out', q_wiper = 'wipers are out', q_drsOff = 'DRS is out',
+    y_ign = 'ignition', y_air = 'air intake', y_feed = 'fuel supply', y_power = 'charging', y_cool = 'cooling',
+    signs = 'Symptom: %s', scanDone = 'The computer points to: %s', scanNone = 'The computer finds no engine faults', cond = '%s: condition %d%%', lookOk = '%s: wheel is fine', lookBad = '%s: %s', still = 'Fault still there: %s', stillShort = 'the symptom is still there',
+    mScan = 'Diagnostic computer', mLook = 'Inspect all wheels', mOil = 'Top up the oil', mToe = 'Toe: %s', check = 'check', doIt = 'plug in', lookIt = 'inspect', pour = 'top up', set = 'set', mPart = '%s (condition %d%%)', oilAsk = 'The dipstick shows the level',
+    effMotorPart = 'If you leave it: the symptom stays', effSump = 'If you leave it: you run out of oil and leave a slick', effExhaust = 'If you leave it: loud and slightly less power', effGearbox = 'If you leave it: gears keep getting stuck', effRadiator = 'If you leave it: the engine overheats', effWheelPart = 'If you leave it: worse handling', effSmall = 'If you leave it: it stays broken',
+    job8 = 'replacing a tie rod', job9 = 'repairing a brake', job10 = 'replacing a wheel bearing', job11 = 'working under the car', job12 = 'setting the toe', job13 = 'replacing', job14 = 'looking for the fault',
+    gOil = 'Oil pressure', gWater = 'Water', gFuel = 'Fuel', gVolt = 'Voltage', oilAhead = 'Oil on track! Leaking: %s', oilSlip = 'You are driving on oil!', oilOut = 'No oil left, the engine is wearing out!', hotNow = 'The engine is overheating!',
+    winReset = 'Windows back to default places', winEdit = 'Arrange windows (drag with the mouse)', winSize = 'Window size', winGauge = 'Show the gauges', vrFar = 'VR: window distance', vrUp = 'VR: window height', winHere = 'Drag me with the mouse',
+    testFault = 'Trigger a fault:',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
     test = 'Test (park in your own box):', testFront = 'Smash the front and windscreen', testRear = 'Smash the rear', testWheel = 'Bend the front right wheel', testAll = 'Everything', testClear = 'Clear damage',
@@ -184,18 +336,31 @@ L.TEXT = {
 
 function L.newDamage()
   return { body = { [0] = 0, 0, 0, 0 }, susp = { [0] = 0, 0, 0, 0 }, lost = { [0] = false, false, false, false }, engine = 1000,
-    wing = false, wingKeeps = 0, glass = false }
+    wing = false, wingKeeps = 0, glass = false,
+    -- awarie skryptu: fault[id], wheel[koło][id]; known = kierowca wie, co to; seen[id] = sprawdzony stan w %; sys = układy wskazane przez komputer
+    fault = {}, wheel = { [0] = {}, {}, {}, {} }, known = {}, wknown = { [0] = {}, {}, {}, {} }, seen = {}, sys = {}, cond = {}, straight = {}, toe = { [0] = 0, 0, 0, 0 }, oil = 1, heat = 0, volts = 1, flat = {} }
 end
+
+function L.faultCount(D)
+  local n = 0
+  for _ in pairs(D.fault) do n = n + 1 end
+  for i = 0, 3 do for _ in pairs(D.wheel[i]) do n = n + 1 end end
+  return n
+end
+
+-- Krzywy wahacz czy tylko drążek? straight[i] = zawieszenie całe, skrzywił się sam drążek
+function L.badArm(D, cfg, i) return D.susp[i] >= cfg.SUSP_MIN and not D.straight[i] end
 
 -- Co wymaga naprawy. blown: przebite opony odczytane z gry na żywo.
 -- risk / strip: źle dokręcone nakrętki i zerwane gwinty na każdym kole.
 function L.needs(D, cfg, blown, risk)
-  local n = { wheels = {}, zones = {}, engine = D.engine < cfg.ENGINE_MIN }
+  local n = { wheels = {}, zones = {}, engine = D.engine < cfg.ENGINE_MIN and cfg.on.motor or false }
   for i = 0, 3 do
-    if D.susp[i] >= cfg.SUSP_MIN or D.lost[i] or (blown and blown[i]) or (risk and risk[i] > 0) then n.wheels[#n.wheels + 1] = i end
+    if L.badArm(D, cfg, i) or next(D.wheel[i]) or D.lost[i] or (blown and blown[i]) or (risk and risk[i] > 0) then n.wheels[#n.wheels + 1] = i end
     if D.body[i] >= cfg.BODY_MIN then n.zones[#n.zones + 1] = i end
   end
-  n.any = n.engine or #n.wheels > 0 or #n.zones > 0 or D.wing or D.glass
+  n.faults = L.faultCount(D)
+  n.any = n.engine or n.faults > 0 or #n.wheels > 0 or #n.zones > 0 or D.wing or D.glass
   return n
 end
 
@@ -204,13 +369,28 @@ end
 -- arm[i], zone[z], wing, glass, engine: tak/nie; fuel: ile litrów dolać
 function L.defaultPlan(D, cfg, blown, risk, compound)
   local n = L.needs(D, cfg, blown, risk)
-  local p = { wheel = {}, arm = {}, zone = {}, wing = D.wing, glass = D.glass, engine = n.engine, fuel = 0 }
+  local p = { wheel = {}, arm = {}, zone = {}, wing = D.wing, glass = D.glass, engine = n.engine, fuel = 0, bay = {}, under = {}, small = {}, on = { [0] = {}, {}, {}, {} } }
   for i = 0, 3 do
-    p.arm[i] = D.susp[i] >= cfg.SUSP_MIN
-    if D.lost[i] or (blown and blown[i]) then p.wheel[i] = compound or 0
+    p.arm[i] = L.badArm(D, cfg, i)
+    for _, id in ipairs(L.WHEELS) do if D.wheel[i][id] and D.wknown[i][id] then p.on[i][id] = true end end
+    if D.lost[i] or (blown and blown[i]) or D.wheel[i].puncture then p.wheel[i] = compound or 0
     elseif risk and risk[i] > 0 and not p.arm[i] then p.wheel[i] = 'tight' end
   end
   for _, z in ipairs(n.zones) do p.zone[z] = true end
+  local blind -- jest objaw, ale nie wiadomo, co go daje
+  for id in pairs(D.fault) do
+    local f = L.FAULT[id]
+    if not D.known[id] then blind = true
+    elseif f.at == 'engine' then p.bay[id] = 'new'
+    elseif f.at == 'under' then p.under[id] = true
+    else p.small[id] = true end
+  end
+  if D.fault.sump and D.oil < 0.98 then p.bay.oil = 'new' end
+  if cfg.DIAGNOSTICS == 'TOOL' then
+    for _, id in ipairs(L.BAY) do local f = L.FAULT[id]; if f and f.sys and D.sys[f.sys] and not D.known[id] and not D.seen[id] and cfg.on[id] then p.bay[id] = 'check'; blind = false end end
+    p.scan = blind or false
+  end
+  for i = 0, 3 do for id in pairs(D.wheel[i]) do if not D.wknown[i][id] then p.look = true end end end
   return p
 end
 
@@ -218,14 +398,45 @@ end
 -- hasPart(id): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
 function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
   local s = {}
-  local function add(id, at, idx, kind, count, secs)
-    if L.level.bolts and (id == 'armOn' or id == 'boltsOn' or id == 'wingOn' or id == 'sealOn') then kind = 'torque' end
-    s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs }
+  local firm = { armOn = true, ballOn = true, boltsOn = true, wingOn = true, rodOn = true, discOn = true, bayOn = true, underOn = true, hoodOn = true }
+  local function add(id, at, idx, kind, count, secs, part)
+    local f = part and L.FAULT[part]
+    if L.level.bolts and firm[id] and not (f and f.clips) then kind = 'torque' end
+    if L.level.bolts and id == 'sealOn' then kind = 'torque' end
+    local st = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs, part = part, scale = f and f.nm or nil }
+    if id == 'nutsOn' and count == 1 then st.scale = 4.6 end -- centralna nakrętka: ok. 500 Nm z pistoletu
+    s[#s + 1] = st
+    return st
+  end
+  -- diagnostyka na początku, bo od niej zależy reszta
+  if plan.scan then add('scan', 'scan', 0, 'hold', 1, 4) end
+  if plan.look then add('look', 'look', 0, 'hold', 4, 1.2).fix = 'look' end
+  -- praca od spodu: jedna strona wysoko w górę, podstawka i na leżankę
+  local under
+  for _, id in ipairs(L.UNDER) do if plan.under and plan.under[id] and not (id == 'exhaust' and cfg.OPEN) then under = under or plan.side or L.underSide(plan) end end
+  if under then
+    if cfg.USE_JACK ~= 0 then
+      add('jackIn', 'under', under, 'tap', 1).high = true
+      add('jackUp', 'under', under, 'pump', 1).high = true
+    end
+    add('standIn', 'under', under, 'tap', 1)
+    for _, id in ipairs(L.UNDER) do
+      if plan.under[id] and not (id == 'exhaust' and cfg.OPEN) then
+        local f = L.FAULT[id]
+        add('underOff', 'under', under, 'hold', f.n, f.off, id)
+        add('underOut', 'under', under, 'tap', 1, nil, id)
+        add('underIn', 'under', under, 'tap', 1, nil, id)
+        add('underOn', 'under', under, 'hold', f.n, f.on, id).fix = id
+      end
+    end
+    add('standOut', 'under', under, 'tap', 1)
+    if cfg.USE_JACK ~= 0 then add('jackDown', 'under', under, 'hold', 1, 1.5) end
   end
   for _, i in ipairs({ 0, 2, 1, 3 }) do -- podnośnik unosi całą stronę, więc najpierw oba lewe koła, potem prawe
     local want, arm = plan.wheel[i], plan.arm[i]
     if D.lost[i] and arm and type(want) ~= 'number' then want = compound or 0 end -- bez koła nie da się wyjechać
-    local off = arm or type(want) == 'number'
+    local on = plan.on and plan.on[i] or {}
+    local off = arm or type(want) == 'number' or on.rod or on.brake or on.bearing
     if off or want == 'tight' then
       if cfg.USE_JACK ~= 0 then
         add('jackIn', 'wheel', i, 'tap', 1)
@@ -237,10 +448,28 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
         add('wheelOff', 'wheel', i, 'tap', 1)
       end
       if arm then
+        add('ballOff', 'wheel', i, 'hold', 1, 1.2)
         add('armOff', 'wheel', i, 'hold', 2, 0.8)
         add('armOut', 'wheel', i, 'tap', 1)
         add('armIn', 'wheel', i, 'tap', 1)
         add('armOn', 'wheel', i, 'hold', 2, 0.8)
+        add('ballOn', 'wheel', i, 'hold', 1, 1)
+      end
+      if on.rod then
+        add('rodOff', 'wheel', i, 'hold', 2, 0.8)
+        add('rodOut', 'wheel', i, 'tap', 1)
+        add('rodIn', 'wheel', i, 'tap', 1)
+        local st = add('rodOn', 'wheel', i, 'hold', 2, 0.8); st.fix, st.scale = 'rod', 0.5
+      end
+      if on.brake then
+        add('discOff', 'wheel', i, 'hold', 2, 0.8)
+        add('discOut', 'wheel', i, 'tap', 1)
+        add('discIn', 'wheel', i, 'tap', 1)
+        add('discOn', 'wheel', i, 'hold', 2, 0.8).fix = 'brake'
+      end
+      if on.bearing then
+        add('bearOff', 'wheel', i, 'hold', 1, 2.5)
+        add('bearOn', 'wheel', i, 'hold', 1, 2.5).fix = 'bearing'
       end
       if off then
         add('wheelOn', 'wheel', i, 'tap', 1)
@@ -250,6 +479,8 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
       if cfg.USE_JACK ~= 0 then add('jackDown', 'wheel', i, 'hold', 1, 1.5) end
     end
   end
+  -- zbieżność ustawia się po wymianie drążka, gdy auto stoi już na kołach
+  for i = 0, 3 do if plan.on and plan.on[i].rod or plan.toe and plan.toe[i] then add('toe', 'toe', i, 'toe', 3) end end
   for z = 0, 3 do
     if plan.zone[z] then
       add('boltsOff', 'zone', z, 'hold', 4, 0.6)
@@ -270,10 +501,57 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
   if plan.glass then
     add('sealOff', 'glass', 0, 'hold', 4, 0.7)
     add('glassOut', 'glass', 0, 'tap', 1)
+    add('sealOn', 'glass', 0, 'hold', 4, 1).glue = true -- klej na ramę, potem szyba i docisk
     add('glassIn', 'glass', 0, 'tap', 1)
-    add('sealOn', 'glass', 0, 'hold', 4, 0.9)
+    add('glassPress', 'glass', 0, 'hold', 4, 0.5)
   end
-  if plan.engine then add('engine', 'engine', 0, 'hold', 1, cfg.ENGINE_SECS) end
+  local bay = {}
+  for k, v in pairs(plan.bay or {}) do bay[k] = v or nil end
+  if plan.engine then bay.motor = 'new' end
+  if cfg.OPEN and plan.under and plan.under.exhaust then bay.exhaust = 'new' end -- w bolidzie wydech jest pod osłoną silnika
+  if next(bay) then
+    local hood = not hasPart or hasPart('hood')
+    if hood then
+      if cfg.OPEN then add('hoodOff', 'engine', 0, 'hold', 4, 0.4) end
+      add('hoodUp', 'engine', 0, 'tap', 1)
+    end
+    for _, id in ipairs(L.BAY) do if bay[id] == 'check' then local st = add('bayCheck', 'engine', 0, 'hold', 1, 2, id); st.fix, st.own = 'check', true end end
+    for _, id in ipairs(L.BAY) do
+      local f = L.FAULT[id]
+      if bay[id] ~= 'new' then
+      elseif id == 'motor' then add('engine', 'engine', 0, 'hold', 1, cfg.ENGINE_SECS)
+      elseif id == 'oil' then
+        add('oil', 'engine', 0, 'oil', 1, nil, 'oil').fix = 'oil'
+      elseif id == 'coil' and bay.plugs == 'new' then -- cewki i tak schodzą przy świecach
+      else
+        if id == 'plugs' then -- świece siedzą pod cewkami
+          local c = L.FAULT.coil
+          add('bayOff', 'engine', 0, 'hold', c.n, c.off, 'coil')
+          add('bayOut', 'engine', 0, 'tap', 1, nil, 'coil')
+        end
+        add('bayOff', 'engine', 0, 'hold', f.n, f.off, id)
+        add('bayOut', 'engine', 0, 'tap', 1, nil, id)
+        add('bayIn', 'engine', 0, 'tap', 1, nil, id)
+        add('bayOn', 'engine', 0, 'hold', f.n, f.on, id).fix = id
+        if id == 'radiator' then add('bayFill', 'engine', 0, 'hold', 1, 3, id) end
+        if id == 'plugs' then
+          local c, new = L.FAULT.coil, bay.coil == 'new'
+          add('bayIn', 'engine', 0, 'tap', 1, nil, 'coil').old = not new
+          add('bayOn', 'engine', 0, 'hold', c.n, c.on, 'coil').fix = new and 'coil' or nil
+        end
+      end
+    end
+    if hood then
+      add('hoodDown', 'engine', 0, 'tap', 1)
+      if cfg.OPEN then add('hoodOn', 'engine', 0, 'hold', 4, 0.4).scale = 0.2 end
+    end
+  end
+  for k, id in ipairs(L.SMALL) do
+    if plan.small and plan.small[id] then
+      add('smallOff', 'small', k, 'hold', 2, 0.6, id)
+      add('smallOn', 'small', k, 'hold', 2, 0.6, id).fix = id
+    end
+  end
   if (plan.fuel or 0) > 0 then
     add('capOff', 'fuel', 0, 'tap', 1)
     add('fuel', 'fuel', 0, 'fuel', 1)
@@ -283,6 +561,12 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
   return s
 end
 
+function L.underSide(plan) -- z której strony wejść pod auto: tam, gdzie i tak robi się koła
+  local n = { [0] = 0, 0 }
+  for i = 0, 3 do if plan.arm[i] or plan.wheel[i] then n[i % 2] = n[i % 2] + 1 end end
+  return n[0] > n[1] and 0 or 1
+end
+
 -- Zaznacza, które kroki tworzą jedną pracę: s.first, s.last, s.job (nazwa w tabeli rekordów albo nil)
 function L.tagJobs(steps)
   local i, n = 1, 0
@@ -290,7 +574,7 @@ function L.tagJobs(steps)
     local j, has = i, {}
     while steps[j] and steps[j].at == steps[i].at and steps[j].idx == steps[i].idx do has[steps[j].id] = true; j = j + 1 end
     local job
-    if has.wheelOff then job = has.armOff and 'arm' or 'wheel'
+    if has.wheelOff then job = not (has.rodOff or has.discOff or has.bearOff) and (has.armOff and 'arm' or 'wheel') or nil
     elseif has.partOff then job = steps[i].idx == 0 and 'front' or steps[i].idx == 1 and 'rear' or nil
     elseif has.panel and steps[i].idx > 1 then job = 'side'
     elseif has.wingOut then job = 'wing'
@@ -304,34 +588,46 @@ function L.tagJobs(steps)
 end
 
 -- Prace, którymi mogą się podzielić kierowcy: { first, last, at, idx, kind, tyre, flag, by, done }
--- kind: W koło, A koło z wahaczem, T dokręcenie, Z nadwozie, S spojler, G szyba, E silnik, F paliwo
+-- kind: W koło, A koło z wahaczem, T dokręcenie, Z nadwozie, S spojler, G szyba, E silnik, F paliwo, U od spodu, R zbieżność, K drobne, D komputer, L oględziny
 function L.groups(steps)
   local r = {}
   for i, s in ipairs(steps) do
     local g = r[s.g]
     if not g then
-      g = { first = i, at = s.at, idx = s.idx, tyre = '-', flag = '0', kind = ({ wheel = 'T', zone = 'Z', wing = 'S', glass = 'G', engine = 'E', fuel = 'F' })[s.at] }
+      g = { first = i, at = s.at, idx = s.idx, tyre = '-', flag = '0', kind = ({ wheel = 'T', zone = 'Z', wing = 'S', glass = 'G', engine = 'E', fuel = 'F', under = 'U', toe = 'R', small = 'K', scan = 'D', look = 'L' })[s.at], mask = 0 }
       r[s.g] = g
-      if s.at == 'wheel' then g.flag = 'L' end -- koła nie ma, dopóki nie znajdziemy kroku jego zdjęcia
+      if s.at == 'wheel' then g.gone = 8 end -- koła nie ma, dopóki nie znajdziemy kroku jego zdjęcia
     end
     g.last = i
     if s.id == 'armOff' then g.kind = 'A'
     elseif s.id == 'wheelOn' then
       if g.kind ~= 'A' then g.kind = 'W' end
       if s.tyre then g.tyre = string.char(48 + math.min(15, s.tyre)) end
-    elseif s.id == 'wheelOff' then g.flag = '0'
-    elseif s.id == 'nutSwap' then g.swap = s.n end
+    elseif s.id == 'wheelOff' then g.gone = 0
+    elseif s.id == 'nutSwap' then g.swap = s.n
+    elseif s.id == 'engine' then g.mask = L.setBit(g.mask, 8) end
+    if s.fix and s.at == 'wheel' then for n, id in ipairs(L.WHEELS) do if s.fix == id then g.mask = L.setBit(g.mask, n) end end end
+    if s.fix and (s.at == 'engine' or s.at == 'under') then for n, id in ipairs(s.at == 'engine' and L.BAY or L.UNDER) do if s.fix == id then g.mask = L.setBit(g.mask, n) end end end
+    if s.own then g.own = true end
+  end
+  for _, g in ipairs(r) do
+    if g.kind == 'W' or g.kind == 'A' then g.flag = string.char(48 + g.mask + (g.gone or 0))
+    elseif g.kind == 'E' or g.kind == 'U' then g.tyre, g.flag = string.char(48 + g.mask % 64), string.char(48 + math.floor(g.mask / 64)) end
+    if g.kind == 'F' or g.kind == 'R' or g.kind == 'D' or g.kind == 'L' then g.own = true end -- to robi tylko właściciel auta
   end
   for _, g in ipairs(r) do if g.kind == 'T' then g.flag = tostring(g.swap or 0) end end
   return r
 end
+
+function L.setBit(m, n) return L.bit(m, n) and m or m + 2 ^ (n - 1) end
+function L.bit(m, n) return math.floor(m / 2 ^ (n - 1)) % 2 == 1 end
 
 -- Lista prac w wiadomości: 5 znaków na pracę. Stan: . wolna, * robi właściciel auta, ! gotowa, @+numer = robi ten gracz
 function L.encodeJobs(groups, jacks) -- jacks: '|' i stan lewej, prawej strony: 0 = na ziemi, 1 = w górze, 2 = ktoś ją podnosi
   local t = {}
   for i, g in ipairs(groups) do
     if i > 15 then break end
-    t[i] = g.kind .. g.idx .. (g.done and '!' or g.by == 0 and '*' or g.by and string.char(64 + (g.byId or 0) % 60) or '.') .. g.tyre .. g.flag
+    t[i] = g.kind .. g.idx .. (g.done and '!' or g.by == 0 and '*' or g.by and string.char(64 + (g.byId or 0) % 60) or g.own and '*' or '.') .. g.tyre .. g.flag
   end
   return table.concat(t) .. (jacks or '')
 end
@@ -340,8 +636,11 @@ function L.sideState(text, side) return tostring(text or ''):match(side == 0 and
 
 function L.decodeJobs(text)
   local r = {}
-  for kind, idx, state, tyre, flag in tostring(text or ''):gmatch('([WATZSGEF])(%d)(.)(.)(.)') do
-    r[#r + 1] = { kind = kind, idx = tonumber(idx), state = state, tyre = tyre ~= '-' and tyre:byte() - 48 or nil, flag = flag }
+  for kind, idx, state, tyre, flag in tostring(text or ''):gmatch('([WATZSGEFURKDL])(%d)(.)(.)(.)') do
+    local job = { kind = kind, idx = tonumber(idx), state = state, tyre = tyre ~= '-' and tyre:byte() - 48 or nil, flag = flag, mask = 0 }
+    if kind == 'W' or kind == 'A' then job.mask = (flag:byte() - 48) % 8; job.lost = flag:byte() - 48 >= 8
+    elseif kind == 'E' or kind == 'U' then job.mask = tyre:byte() - 48 + (flag:byte() - 48) * 64; job.tyre = nil end
+    r[#r + 1] = job
   end
   return r
 end
@@ -349,14 +648,20 @@ end
 -- Kroki jednej pracy u pomocnika: takie same jak u właściciela auta
 function L.taskSteps(job, cfg, hasPart)
   local D, strip = L.newDamage(), { [0] = 0, 0, 0, 0 }
-  local p = { wheel = {}, arm = {}, zone = {}, fuel = 0 }
+  local p = { wheel = {}, arm = {}, zone = {}, fuel = 0, on = { [0] = {}, {}, {}, {} }, bay = {}, under = {}, small = {} }
   if job.kind == 'W' or job.kind == 'A' then
-    p.wheel[job.idx], p.arm[job.idx], D.lost[job.idx] = job.tyre, job.kind == 'A', job.flag == 'L'
+    p.wheel[job.idx], p.arm[job.idx], D.lost[job.idx] = job.tyre, job.kind == 'A', job.lost
+    for n, id in ipairs(L.WHEELS) do if L.bit(job.mask, n) then p.on[job.idx][id] = true end end
   elseif job.kind == 'T' then p.wheel[job.idx], strip[job.idx] = 'tight', tonumber(job.flag) or 0
   elseif job.kind == 'Z' then p.zone[job.idx] = true
-  else p.wing, p.glass, p.engine = job.kind == 'S', job.kind == 'G', job.kind == 'E' end
+  elseif job.kind == 'E' then for n, id in ipairs(L.BAY) do if L.bit(job.mask, n) then p.bay[id] = 'new' end end
+  elseif job.kind == 'U' then p.side = job.idx; for n, id in ipairs(L.UNDER) do if L.bit(job.mask, n) then p.under[id] = true end end
+  elseif job.kind == 'K' then p.small[L.SMALL[job.idx]] = true
+  else p.wing, p.glass = job.kind == 'S', job.kind == 'G' end
   local steps = L.tagJobs(L.buildSteps(D, cfg, p, hasPart, strip, 0))
-  for _, s in ipairs(steps) do s.tape = nil end
+  for i = #steps, 1, -1 do -- zbieżność po drążku ustawia właściciel auta
+    if steps[i].at == 'toe' then table.remove(steps, i) else steps[i].tape = nil end
+  end
   return steps
 end
 
@@ -381,7 +686,9 @@ function L.estimate(steps, cfg)
   for i, s in ipairs(steps) do
     if skip[i] then
     elseif s.kind == 'tap' then t = t + 1
-    elseif s.kind == 'pump' then t = t + cfg.JACK_PUMPS * 0.35 + 1
+    elseif s.kind == 'pump' then t = t + (s.high and cfg.JACK_PUMPS_HIGH or cfg.JACK_PUMPS) * 0.5 + 1
+    elseif s.kind == 'oil' then t = t + 5
+    elseif s.kind == 'toe' then t = t + 7
     elseif s.kind == 'hold' then t = t + s.n * (s.secs + 0.25)
     elseif s.kind == 'torque' then t = t + s.n * 1.6
     elseif s.kind == 'fuel' then t = t + s.litres / cfg.FUEL_LPS + 0.5 end
@@ -479,14 +786,28 @@ end
 
 -- Kroki w wiadomościach do innych graczy idą jako numery z tej listy (kolejność musi zostać)
 L.STEPS = { 'jackIn', 'jackUp', 'nutSwap', 'nutsOff', 'wheelOff', 'armOff', 'armOut', 'armIn', 'armOn', 'wheelOn', 'nutsOn', 'jackDown',
-  'boltsOff', 'partOff', 'partOn', 'panel', 'boltsOn', 'wingOff', 'wingOut', 'wingIn', 'wingOn', 'sealOff', 'glassOut', 'glassIn', 'sealOn', 'engine', 'capOff', 'fuel', 'capOn' }
+  'boltsOff', 'partOff', 'partOn', 'panel', 'boltsOn', 'wingOff', 'wingOut', 'wingIn', 'wingOn', 'sealOff', 'glassOut', 'glassIn', 'sealOn', 'engine', 'capOff', 'fuel', 'capOn',
+  'ballOff', 'ballOn', 'rodOff', 'rodOut', 'rodIn', 'rodOn', 'discOff', 'discOut', 'discIn', 'discOn', 'bearOff', 'bearOn', 'toe', 'glassPress',
+  'hoodOff', 'hoodUp', 'hoodDown', 'hoodOn', 'bayCheck', 'bayOff', 'bayOut', 'bayIn', 'bayOn', 'bayFill', 'oil',
+  'standIn', 'standOut', 'underOff', 'underOut', 'underIn', 'underOn', 'scan', 'look', 'smallOff', 'smallOn' }
 L.STEP_NO = {}
 for i, id in ipairs(L.STEPS) do L.STEP_NO[id] = i end
+function L.stepAt(id) -- przy której części auta jest ten krok
+  if id == 'panel' or id:find('^bolts') or id:find('^part') then return 'zone' end
+  if id:find('^wing') then return 'wing' end
+  if id:find('^seal') or id:find('^glass') then return 'glass' end
+  if id == 'engine' or id == 'oil' or id:find('^hood') or id:find('^bay') then return 'engine' end
+  if id == 'fuel' or id:find('^cap') then return 'fuel' end
+  if id:find('^stand') or id:find('^under') then return 'under' end
+  if id:find('^small') then return 'small' end
+  if id == 'scan' or id == 'look' or id == 'toe' then return id end
+  return 'wheel'
+end
 function L.jobText(no) -- która fraza opisuje krok
   local id = L.STEPS[no] or ''
-  if id:find('^arm') then return 'job2' end
-  if no <= 12 then return 'job1' elseif no <= 17 then return 'job3' elseif no <= 21 then return 'job4' elseif no <= 25 then return 'job5' end
-  return no == 26 and 'job6' or 'job7'
+  if id:find('^arm') or id:find('^ball') then return 'job2' end
+  if id:find('^rod') then return 'job8' elseif id:find('^disc') then return 'job9' elseif id:find('^bear') then return 'job10' end
+  return ({ zone = 'job3', wing = 'job4', glass = 'job5', engine = 'job6', fuel = 'job7', under = 'job11', toe = 'job12', small = 'job13', scan = 'job14', look = 'job14' })[L.stepAt(id)] or 'job1'
 end
 
 -- Dźwięk ciągły dla kroku
@@ -495,7 +816,10 @@ function L.loopSound(id, tape)
   if id == 'nutsOn' then return 'torque' end
   if id == 'fuel' then return 'fuel' end
   if id == 'jackDown' then return 'hiss' end
-  if id == 'sealOff' or id == 'sealOn' then return 'cut' end
+  if id == 'sealOff' then return 'cut' end
+  if id == 'sealOn' then return 'glue' end
+  if id == 'oil' or id == 'bayFill' then return 'fuel' end
+  if id == 'scan' or id == 'look' or id == 'bayCheck' or id == 'glassPress' then return 'rub' end
   return 'ratchet'
 end
 
@@ -534,6 +858,8 @@ end
 -- Moment dokręcania
 L.NM_LOOSE, L.NM_MAX = 40, 160
 L.setLevel('NORMAL')
+L.scale = 1 -- ile razy inny moment niż przy zwykłej nakrętce koła
+function L.nm(v) return math.floor(v * L.scale + 0.5) end
 function L.nmState(nm)
   if nm < L.NM_LOOSE then return 'none' end
   if nm < L.NM_OK then return 'loose' end
@@ -700,6 +1026,61 @@ function L.pickEnd(list, g, taken)
     if s.light and (g.open or high > y + 0.17) and (a + b) / 2 > g.axle + 0.2 and s.y1 < high + 0.02 and s.y0 > low then r[s] = 'all' end
   end
   return r, { z = zone, y = y }
+end
+
+-- Maska silnika w karoserii bez osobnej części. Szukamy górnych, prawie poziomych ścian nad silnikiem.
+-- g = { k = 1 silnik z przodu / -1 z tyłu, axle, wheelY, rad, width, open }. Zwraca { [panel] = 'all' | 'cut' } i warunek dla trójkątów
+function L.pickHood(list, g, taken)
+  local z0, z1 = g.axle - 0.62, g.axle + 0.42
+  if g.k < 0 then z0, z1 = g.axle - 0.95, g.axle + 0.25 end
+  local half = g.open and 0.36 or math.min(0.72, g.width * 0.36)
+  if g.open then z0, z1 = g.axle - 1.05, g.axle + 0.1 end
+  local top = -99 -- najwyższy punkt poszycia nad osią
+  local function each(s, f)
+    local m = s.mesh
+    for t = 1, #s.tris, 3 do
+      local a, b, c = s.tris[t], s.tris[t + 1], s.tris[t + 2]
+      f(m, a, b, c, (m.xs[a] + m.xs[b] + m.xs[c]) / 3, (m.ys[a] + m.ys[b] + m.ys[c]) / 3, (m.zs[a] + m.zs[b] + m.zs[c]) / 3 * g.k)
+    end
+  end
+  local mid = g.k > 0 and g.axle - 0.05 or g.axle - 0.3
+  for _, s in ipairs(list) do
+    if not s.light and not (taken and taken[s]) and s.y1 > g.wheelY then each(s, function(_, _, _, _, x, y, z) if math.abs(x) < 0.3 and math.abs(z - mid) < 0.14 and y > top then top = y end end) end
+  end
+  if top < g.wheelY then return nil end
+  local low, high = top - (g.open and 0.42 or 0.24), top + (g.k > 0 and 0.13 or 0.3)
+  local function fits(m, a, b, c)
+    local x, y, z = (m.xs[a] + m.xs[b] + m.xs[c]) / 3, (m.ys[a] + m.ys[b] + m.ys[c]) / 3, (m.zs[a] + m.zs[b] + m.zs[c]) / 3 * g.k
+    if math.abs(x) > half or z < z0 or z > z1 or y < low or y > high or y < g.wheelY + (g.open and 0.12 or 0.18) then return false end
+    if g.open then return true end
+    local ux, uy, uz, vx, vy, vz = m.xs[b] - m.xs[a], m.ys[b] - m.ys[a], m.zs[b] - m.zs[a], m.xs[c] - m.xs[a], m.ys[c] - m.ys[a], m.zs[c] - m.zs[a]
+    local p, q, r = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    return q * q > 0.3 * (p * p + q * q + r * r)
+  end
+  local r, panel
+  for pass = 1, 2 do
+    r, panel = {}, nil
+    for _, s in ipairs(list) do
+      if not s.light and not (taken and taken[s]) then
+        local inside, whole = 0, 0
+        each(s, function(m, a, b, c)
+          local w = L.triArea(m.xs, m.ys, m.zs, a, b, c)
+          whole = whole + w
+          if fits(m, a, b, c) then inside = inside + w end
+        end)
+        if inside > (g.named and g.named(s.mesh) and s.x0 < 0.2 and s.x1 > -0.2 and 0.5 or 0.8) * whole then
+          r[s] = 'all'
+          if whole > 0.4 and s.x1 - s.x0 > 0.7 and (not panel or whole > panel.area) then panel = { s = s, area = whole } end
+        elseif inside > 0.02 then r[s] = 'cut' end
+      end
+    end
+    if pass == 2 or not panel or g.open then break end
+    -- maska jest osobnym panelem: resztę otwieramy tylko dokładnie pod nią
+    local s = panel.s
+    half, z0, z1 = math.max(s.x1, -s.x0) + 0.01, (g.k > 0 and s.z0 or -s.z1) - 0.01, (g.k > 0 and s.z1 or -s.z0) + 0.01
+    low, high = math.min(low, s.y0 - 0.15), math.max(high, s.y1 + 0.02)
+  end
+  return next(r) and r or nil, { fits = fits }
 end
 
 -- Czy siatka o takiej ścieżce nazw to nadwozie (a nie wnętrze, szyby, lampy ani koła)
@@ -995,11 +1376,13 @@ local my = ac.getCar(0)
 local cw = my -- auto, przy którym teraz pracujemy: własne albo kolegi
 local cfg = L.readConfig(function(_, d) return d end)
 local lang = cfg.LANGUAGE
-local saved = ac.storage({ lang = '', vol = 1, rec = '', season = 0, crew = 1 }, 'frpr_')
+local saved = ac.storage({ lang = '', vol = 1, rec = '', season = 0, crew = 1, panelX = -1, panelY = -1, menuX = -1, menuY = -1, gaugeX = -1, gaugeY = -1, winK = 1, gauge = 1, vrFar = 1.4, vrUp = 0 }, 'frpr_')
+local Q = { base = { body = { [0] = 0, 0, 0, 0 }, susp = { [0] = 0, 0, 0, 0 } }, grew = {}, film = { [0] = 0, 0, 0, 0 }, spots = {}, grid = {}, chunks = {}, last = {}, gear = 0 } -- awarie, wskaźniki i plamy oleju
+local W = { was = false } -- okna do przesuwania
 local S = { loops = {}, shots = {} }     -- dźwięki
 local F = { list = {}, nuts = {}, spots = {} } -- mechanik, śruby kół i punkty na ekranie
 local G = L.G
-local N = { peers = {}, helpers = {}, queue = {}, rec = {}, labels = {}, hid = {}, jobs = {}, ctx = {}, sentMark = '0,0,0,0,0' } -- to, co wiemy o innych graczach
+local N = { peers = {}, helpers = {}, queue = {}, rec = {}, labels = {}, hid = {}, jobs = {}, ctx = {}, sentMark = '0,0,0,0,0,0,0' } -- to, co wiemy o innych graczach
 
 local D = L.newDamage()           -- uszkodzenia pamiętane przez skrypt
 local risk = { [0] = 0, 0, 0, 0 } -- źle dokręcone nakrętki na koło
@@ -1142,6 +1525,7 @@ end
 -------------------------------------------------------------------------------
 
 local WHEEL_NODES = { [0] = 'WHEEL_LF', 'WHEEL_RF', 'WHEEL_LR', 'WHEEL_RR' }
+local function partName(id) return T('n_' .. id) end
 local parts = {}  -- siatki 3D każdej części: { all = { ref... }, main = { ref... } }
 local hidden = {}
 local loose = {}  -- zdjęte części: kopie leżące obok auta
@@ -1246,6 +1630,23 @@ local function getPart(id)
     local tris
     p.main, tris = bestModel(p.all)
     if tris < 60 then p.all, p.main = {}, {} end -- sam znaczek albo śruba to nie zderzak
+  elseif id == 'hood' then
+    local names, k = '{ ' .. cfg.HOOD_PART .. ' }', F.engineSide()
+    local axle = cw.worldToLocal:transformPoint(cw.wheels[k > 0 and 0 or 2].position).z * k
+    local x0, x1 = 99, -99
+    local function keep(m, i)
+      local ref = m:at(i)
+      for _, n in ipairs((upperPath(ref))) do for _, w in ipairs({ 'DAMAGE', 'INT_', 'COCKPIT', 'GLASS', 'LIGHT' }) do if n:find(w, 1, true) then return false end end end
+      local b = boxOf(ref)
+      local z = b and (b.z0 + b.z1) / 2 * k
+      if not b or z < axle - 1.1 or z > axle + 0.65 then return false end
+      x0, x1 = math.min(x0, b.x0), math.max(x1, b.x1)
+      return true
+    end
+    collect(p.all, root:findNodes(names):findMeshes('?'), keep)
+    if #p.all == 0 then collect(p.all, root:findMeshes(names), keep) end
+    p.main = bestModel(p.all)
+    if x1 - x0 < (cw.isOpenWheeler and 0.35 or 0.75) then p.all, p.main = {}, {} end
   elseif id == 'glass' then
     -- pęknięcia i szyba o takich samych wymiarach
     local list = {}
@@ -1288,8 +1689,13 @@ local function setPart(id, visible)
   if c and c.off and visible then
     c.off = false
     for _, m in ipairs(c.meshes) do
-      m.ref:setVisible(true)
-      if m.orig then m.ref:alterVertices(m.orig); m.orig = nil end
+      local other -- drugie wycięcie z tej samej siatki wciąż trwa
+      for k, q in pairs(cuts) do if k ~= id and q and q.off then for _, x in ipairs(q.meshes) do if x.orig and x.at == m.at then other = true end end end end
+      if not other then
+        m.ref:setVisible(true)
+        if m.orig then m.ref:alterVertices(m.orig) end
+      end
+      m.orig = nil
       if m.body then m.body:dispose(); m.body = nil end
     end
   end
@@ -1308,10 +1714,55 @@ end
 function F.seen() return cfg.MECHANIC ~= 0 and saved.crew ~= 0 and not F.failed and not sim.isVRConnected end
 
 local partBox
+-- Punkty nowych kroków (nil = krok obsługuje makeTargets)
+function F.points(st)
+  local id, i, r = st.id, st.idx, {}
+  local function put(...) for _, q in ipairs({ ... }) do r[#r + 1] = q end return r end
+  if st.at == 'wheel' or st.at == 'toe' then
+    local p, s, w = wheelLocal(i)
+    local f = i < 2 and -1 or 1
+    if id:find('^ball') then return put(p + vec3(-s * 0.02, -0.1, 0)) end
+    if id == 'rodOff' or id == 'rodOn' then return put(p + vec3(-s * 0.03, 0, f * 0.14), p + vec3(-s * 0.33, 0.02, f * 0.14)) end
+    if id == 'rodOut' or id == 'rodIn' then return put(p + vec3(-s * 0.18, 0, f * 0.14)) end
+    if id == 'discOff' or id == 'discOn' then return put(p + vec3(-s * 0.03, 0.09, 0.14), p + vec3(-s * 0.03, 0, 0.16)) end
+    if id == 'discOut' or id == 'discIn' or id:find('^bear') then return put(p + vec3(s * 0.02, 0, 0)) end
+    if id == 'toe' then local q = p + vec3(-s * 0.18, 0, f * 0.14); return put(q + vec3(0, 0, -0.1), q + vec3(0, 0, 0.1), q + vec3(0, 0.13, 0)) end
+  elseif st.at == 'under' then
+    if id == 'standIn' or id == 'standOut' then local p, s = wheelLocal(i); return put(vec3(p.x + s * 0.05, p.y - 0.15, 0.42)) end
+    if id == 'underOff' or id == 'underOn' then for n = 1, st.n do put(F.under(st.part, n)) end return r end
+    if id:find('^under') then return put(F.under(st.part)) end
+  elseif st.at == 'engine' then
+    local e = F.engine()
+    if id == 'hoodOff' or id == 'hoodOn' or id == 'hoodUp' or id == 'hoodDown' then
+      local b = partBox('hood') or { x0 = -0.4, x1 = 0.4, y0 = e.p.y, y1 = e.p.y + 0.1, z0 = e.p.z - 0.4, z1 = e.p.z + 0.4 }
+      if id == 'hoodOff' or id == 'hoodOn' then for _, q in ipairs({ { 0.85, 0.8 }, { 0.85, 0.2 }, { 0.15, 0.2 }, { 0.15, 0.8 } }) do put(vec3(b.x0 + (b.x1 - b.x0) * q[1], b.y0 + (b.y1 - b.y0) * 0.5, b.z0 + (b.z1 - b.z0) * q[2])) end return r end
+      return put(vec3(0, (b.y0 + b.y1) / 2, cw.isOpenWheeler and (b.z0 + b.z1) / 2 or e.k > 0 and b.z1 or b.z0))
+    end
+    if (id == 'bayOff' or id == 'bayOn') then for n = 1, st.n do put(F.bayPoint(st.part, n)) end return r end
+    return put(F.bayPoint(st.part or 'motor'))
+  elseif st.at == 'scan' then
+    local c, d = cw.aabbCenter, cw.aabbSize
+    local _, left = wheelLocal(0)
+    return put(vec3(left * (d.x / 2 - 0.02), c.y + 0.08, 0.1))
+  elseif st.at == 'look' then
+    for n = 0, 3 do local p, s, w = wheelLocal(n); put(p + vec3(s * (w / 2 + 0.03), 0, 0)) end
+    r[3], r[4] = r[4], r[3] -- dookoła auta
+    return r
+  elseif st.at == 'small' then
+    local c, d = cw.aabbCenter, cw.aabbSize
+    local what = L.SMALL[i]
+    if what == 'lights' then return put(vec3(-d.x * 0.34, c.y + 0.02, c.z + d.z / 2 - 0.12), vec3(d.x * 0.34, c.y + 0.02, c.z + d.z / 2 - 0.12)) end
+    if what == 'wipers' then local p = wheelLocal(0); return put(vec3(-0.3, c.y + d.y * 0.17, p.z - 0.5), vec3(0.2, c.y + d.y * 0.17, p.z - 0.5)) end
+    return put(vec3(-0.2, c.y + d.y * 0.32, c.z - d.z / 2 + 0.2), vec3(0.2, c.y + d.y * 0.32, c.z - d.z / 2 + 0.2))
+  end
+end
+
 local function makeTargets(st)
   local t = {}
   local function add(p, extra) t[#t + 1] = { p = p, prog = 0, tape = extra } end
-  if st.at == 'wheel' then
+  local own = F.points(st)
+  if own then for _, q in ipairs(own) do add(q) end return t end
+  if st.at == 'wheel' or st.at == 'under' then
     local p, s, w = wheelLocal(st.idx)
     local out = s * (w / 2 + 0.02)
     if st.id == 'nutsOff' or st.id == 'nutsOn' or st.id == 'nutSwap' then
@@ -1344,7 +1795,7 @@ local function makeTargets(st)
     local b = partBox(st.at)
     if st.id == 'wingOff' or st.id == 'wingOn' then
       for _, k in ipairs({ -0.35, 0.35 }) do add(vec3(k * (b.x1 - b.x0), b.y0, (b.z0 + b.z1) / 2)) end
-    elseif st.id == 'sealOff' or st.id == 'sealOn' then
+    elseif st.id == 'sealOff' or st.id == 'sealOn' or st.id == 'glassPress' then
       add(vec3(b.x0 * 0.9, b.y0, b.z1)); add(vec3(b.x0 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.9, b.y0, b.z1))
     else add(vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)) end
   elseif st.at == 'fuel' then
@@ -1361,7 +1812,26 @@ end
 
 local function eyeLocal(st)
   local c, d = cw.aabbCenter, cw.aabbSize
-  if st.at == 'wheel' then
+  if st.at == 'under' and not st.id:find('^jack') then
+    local p, s = wheelLocal(st.idx)
+    local t = R.targets[math.min(#R.targets, R.sel)].p
+    return vec3(s * (d.x / 2 + 1.25), p.y + 0.02, t.z + 1.3), vec3(s * 0.4, p.y - 0.08, t.z)
+  elseif st.at == 'engine' then
+    local e = F.engine()
+    if cw.isOpenWheeler then return e.p + vec3(1.15, 0.95, 0.75), e.p end
+    return e.p + vec3(-1.05, 1.0, e.k * 1.25), e.p + vec3(0, -0.03, e.k * 0.06)
+  elseif st.at == 'scan' then
+    local t = R.targets[1].p
+    return t + vec3((t.x > 0 and 1 or -1) * 1.9, 0.5, 1.1), t
+  elseif st.at == 'look' then
+    local t = R.targets[math.min(#R.targets, R.sel)].p
+    return t + vec3((t.x > 0 and 1 or -1) * 1.9, 0.7, 0.9), t
+  elseif st.at == 'small' then
+    local t = R.targets[R.sel] and R.targets[R.sel].p or R.targets[1].p
+    local k = t.z > c.z and 1 or -1
+    return t + vec3(0.9, 0.75, k * 1.5), t
+  end
+  if st.at == 'wheel' or st.at == 'toe' or st.at == 'under' then
     local p, s = wheelLocal(st.idx)
     if st.id:find('^jack') then
       local q = vec3(p.x, p.y, 0)
@@ -1399,7 +1869,7 @@ end
 local function world(p) return cw.bodyTransform:transformPoint(p) end
 
 local function groundY()
-  if R and R.ground then return R.ground end -- na podnośniku koła wiszą i nie mają kontaktu z ziemią
+  if R and R.ground and cw.index == (R.remote or 0) then return R.ground end -- na podnośniku koła wiszą i nie mają kontaktu z ziemią
   local y = math.huge
   for i = 0, 3 do
     local w = cw.wheels[i]
@@ -1501,7 +1971,7 @@ end
 local function getCut(id)
   if cuts[id] ~= nil then return cuts[id] or nil end
   cuts[id] = false
-  if cfg.CUT_BUMPERS == 0 or (id ~= 'z0' and id ~= 'z1' and id ~= 'wing') then return nil end
+  if cfg.CUT_BUMPERS == 0 or (id ~= 'z0' and id ~= 'z1' and id ~= 'wing' and id ~= 'hood') then return nil end
   local ok, err = pcall(function()
     local all = scan()
     local picked, info = nil, nil
@@ -1516,6 +1986,11 @@ local function getCut(id)
       local function radius(i) local q = cw.wheels[i].tyreRadius; return q and q > 0.1 and q or 0.32 end
       local wing = #getPart('wing').all == 0 and L.pickWing(list, { axle = all.rear, wheelY = all.wheelY, width = all.width, open = not all.arch }) or nil
       if id == 'wing' then picked = wing or {}
+      elseif id == 'hood' then
+        local k = F.engineSide()
+        picked, info = L.pickHood(list, { k = k, axle = k > 0 and all.front or -all.rear * k, wheelY = all.wheelY, rad = radius(0), width = all.width, open = cw.isOpenWheeler,
+          named = function(m) local up = m.name:upper(); return up:find('HOOD', 1, true) or up:find('BONNET', 1, true) or up:find('COFANO', 1, true) or up:find('CAPO', 1, true) end }, wing)
+        picked = picked or {}
       else
         local front = id == 'z0'
         local own = front and cfg.FRONT_CUT_M or cfg.REAR_CUT_M
@@ -1533,7 +2008,7 @@ local function getCut(id)
         else
           for t = 1, #s.tris, 3 do
             local a, b, d = s.tris[t], s.tris[t + 1], s.tris[t + 2]
-            if (m.zs[a] + m.zs[b] + m.zs[d]) / 3 * k > info.z and (m.ys[a] + m.ys[b] + m.ys[d]) / 3 < info.y then
+            if info.fits and info.fits(m, a, b, d) or not info.fits and (m.zs[a] + m.zs[b] + m.zs[d]) / 3 * k > info.z and (m.ys[a] + m.ys[b] + m.ys[d]) / 3 < info.y then
               local n = #piece
               piece[n + 1], piece[n + 2], piece[n + 3] = a, b, d
             end
@@ -1555,6 +2030,7 @@ local function getCut(id)
       end
       for _, x in pairs(cells) do seen = seen + 1; if x.cut then body = body + 1 end end
       local onlyWhole = info and body < seen * (all.arch and 0.1 or 0.25) and not (id == 'z0' and all.joint)
+      if id == 'hood' then onlyWhole = false end -- pod maską bywa druga warstwa karoserii, ją też trzeba otworzyć
       for m, list2 in pairs(by) do
         local inPiece, piece, others = {}, {}, {}
         for _, q in ipairs(list2) do
@@ -1598,7 +2074,7 @@ local function getCut(id)
           end
         end
       end
-      if f == best and info then log(string.format('cut %s: line z %.2f y %.2f, body share %.2f%s', id, info.z, info.y, body / math.max(1, seen), onlyWhole and ' (skipped)' or '')) end
+      if f == best and info and info.z then log(string.format('cut %s: line z %.2f y %.2f, body share %.2f%s', id, info.z, info.y, body / math.max(1, seen), onlyWhole and ' (skipped)' or '')) end
     end
     if c.edge then -- szerokość samego nosa, bez łopatek zwisających pod nim
       local e = c.edge
@@ -1606,14 +2082,23 @@ local function getCut(id)
       e.y0 = math.max(e.y0, e.y1 - 0.3)
     end
     log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes, model ' .. tostring(best) .. ': ' .. table.concat(names, ', '))
-    if total >= 60 then cuts[id] = c end
+    if total >= (id == 'hood' and 12 or 60) then cuts[id] = c end
   end)
   if not ok then log('cut failed: ' .. tostring(err)) end
   return cuts[id] or nil
 end
 
+function F.engineSide() -- 1 = silnik z przodu, -1 = z tyłu albo za kierowcą
+  return (cw.enginePosition == 2 or cw.enginePosition == 3 or cw.isOpenWheeler) and -1 or 1
+end
+
 local function hasPart(id)
   if id == 'z0' and cw.isOpenWheeler and #getPart(id).all == 0 and not getCut(id) and F.named ~= cw.index then F.named, parts.z0 = cw.index, nil end -- nie da się wyciąć: zostaje samo skrzydło, jeśli ma swoją nazwę
+  if id == 'hood' and not parts.hood then -- najpierw kształt karoserii, nazwy bywają mylące; dopiero potem osobna część
+    parts.hood = { all = {}, main = {} }
+    if getCut('hood') then return true end
+    parts.hood = nil
+  end
   return #getPart(id).all > 0 or getCut(id) ~= nil
 end
 
@@ -1637,6 +2122,15 @@ local function indexBuffer(list)
   return b
 end
 
+-- Wierzchołki siatki sprzed cięcia: ta sama karoseria może mieć naraz zdjęty zderzak i otwartą maskę
+function F.pristine(ref)
+  for _, c in pairs(cuts) do
+    if c and c.off then for _, m in ipairs(c.meshes) do if m.orig and m.name == ref:name() and m.ref:getParent() and m.at == F.meshKey(ref) then return m.orig end end end
+  end
+  return ref:getVertices()
+end
+function F.meshKey(ref) return ref:name() .. '|' .. tostring(modelOf(ref)) end
+
 -- Ruch zdjętych części ------------------------------------------------------------------------
 
 local function dropLoose(id)
@@ -1647,6 +2141,7 @@ end
 
 local function pieceMatrix(w, t)
   local function ease(x) x = math.max(0, math.min(1, x)); return x * x * (3 - 2 * x) end
+  if w.hinge then return mat4x4.translation(w.hinge * -1):mul(mat4x4.rotation(w.angle * ease(t), w.axis)):mul(mat4x4.translation(w.hinge)) end
   local a, b = ease(t / 0.35), ease((t - 0.3) / 0.7)
   local pos = w.hub + w.out * (w.pull * a) + (w.rest - w.hub - w.out * w.pull) * b
   pos.y = pos.y + math.sin(b * math.pi) * 0.12
@@ -1716,7 +2211,19 @@ local function takePartOff(id)
     local half = carDir(1, 0, 0) * math.min(0.42, (b.x1 - b.x0) * 0.32)
     w.hold = { hub + half + out * 0.04, hub - half + out * 0.04 }
     w.onBack = function() dropLoose(id); setPart(id, true) end
+    if id == 'hood' then
+      local e = F.engineSide()
+      if cw.isOpenWheeler then w.out, w.angle = carDir(0, 1, 0), 0
+      else -- maska otwiera się na zawiasach od strony kabiny
+        w.hinge = cw.bodyTransform:transformPoint(vec3(0, b.y1, e > 0 and b.z0 or b.z1))
+        w.axis, w.angle = carDir(1, 0, 0), 0.95
+        if mat4x4.rotation(0.1, w.axis):transformVector(carDir(0, 0, e)).y < 0 then w.angle = -0.95 end
+        local tip = cw.bodyTransform:transformPoint(vec3(0, (b.y0 + b.y1) / 2, e > 0 and b.z1 or b.z0))
+        w.hold = { tip + carDir(1, 0, 0) * 0.3, tip - carDir(1, 0, 0) * 0.3 }
+      end
+    end
     loose[id] = w
+    if id == 'glass' then F.cups(w, b) end
     if cut then
       cut.off = true
       for n, m in ipairs(cut.meshes) do
@@ -1727,16 +2234,16 @@ local function takePartOff(id)
           if m.file == cut.file and #m.others > 0 then
             local node = ac.findNodes('dynamicRoot:yes'):createNode('frpr_body_' .. id .. '_' .. n, false)
             node:getTransformationRaw():set(parent:getWorldTransformationRaw())
-            local body = node:createMesh('frpr_rest_' .. id .. '_' .. n, m.ref:materialName(), m.ref:getVertices(), indexBuffer(m.others), false, false)
+            local body = node:createMesh('frpr_rest_' .. id .. '_' .. n, m.ref:materialName(), F.pristine(m.ref), indexBuffer(m.others), false, false)
             if not body then node:dispose(); error('no mesh') end
             body:assignMaterialFrom(m.ref)
             m.body = node
           end
           if m.file == cut.file then
-            addMesh(w, id, parent:getWorldTransformationRaw():clone(), m.ref, m.ref:getVertices(), indexBuffer(m.piece))
+            addMesh(w, id, parent:getWorldTransformationRaw():clone(), m.ref, F.pristine(m.ref), indexBuffer(m.piece))
           end
           -- oryginał znika na dwa sposoby: ukrycie i ściśnięcie wszystkich wierzchołków do punktu
-          local orig, work = m.ref:getVertices(), m.ref:getVertices()
+          local orig, work = F.pristine(m.ref), m.ref:getVertices()
           local p0 = orig.raw[0].pos
           local x, y, z0 = p0.x, p0.y, p0.z
           for v = 0, work:size() - 1 do
@@ -1745,7 +2252,7 @@ local function takePartOff(id)
           end
           m.ref:alterVertices(work)
           m.ref:setVisible(false)
-          m.orig = orig
+          m.orig, m.at = orig, F.meshKey(m.ref)
         end)
         if not fine then log('bumper mesh ' .. m.name .. ' failed: ' .. tostring(why)) end
       end
@@ -1763,6 +2270,20 @@ local function takePartOff(id)
   if cfg.TEST_MODE ~= 0 then say('Test: ' .. #loose[id].nodes .. ' + ' .. (cut and #cut.meshes or 0), 6, GREY) end
 end
 
+function F.cups(w, b) -- przyssawki, którymi trzyma się szybę
+  local m = getPart(0).main[1]
+  if not m then return end
+  local up = vec3(0, b.z1 - b.z0, b.y1 - b.y0):normalize()
+  local mid = vec3(0, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)
+  F.shape(w, 'cup', m, function(tube)
+    for _, k in ipairs({ -1, 1 }) do
+      local q = mid + vec3(k * math.min(0.32, (b.x1 - b.x0) * 0.25), 0, 0)
+      tube({ q + up * 0.005, q + up * 0.03 }, 0.055)
+      tube({ q + up * 0.03 + vec3(0, 0, 0.05), q + up * 0.07 + vec3(0, 0, 0.04), q + up * 0.07 - vec3(0, 0, 0.04), q + up * 0.03 - vec3(0, 0, 0.05) }, 0.012)
+    end
+  end, rgbm(0.05, 0.05, 0.05, 1))
+end
+
 local function putPartOn(id)
   local w = loose[id]
   if w then w.dir = -1 else setPart(id, true) end
@@ -1778,6 +2299,173 @@ local function addShape(w, id, material, list, idx, color)
   end
   local copy = addMesh(w, id, cw.bodyTransform:clone(), material, verts, indexBuffer(idx))
   if copy then copy:ensureUniqueMaterials():setMaterialTexture('txDiffuse', color) end
+end
+
+-- draw(tube, box): dokłada rurki i skrzynki jednego koloru
+function F.shape(w, id, material, draw, color)
+  local paths, boxes = {}, {}
+  draw(function(path, r) paths[r] = paths[r] or {}; table.insert(paths[r], path) end, function(c, half) boxes[#boxes + 1] = { c, half } end)
+  for r, list in pairs(paths) do local v, n = L.tubes(list, r); addShape(w, id, material, v, n, color) end
+  if #boxes > 0 then local v, n = L.boxes(boxes); addShape(w, id, material, v, n, color) end
+end
+
+-- Stara i nowa część rysowane przez skrypt: stara siedzi w aucie, nowa leży obok
+-- at: miejsce w aucie, out: kierunek wyjmowania, side: strona, po której leżą, draw(tube, box, stara)
+function F.swap(id, at, out, side, along, draw, away)
+  dropLoose(id .. 'Old'); dropLoose(id .. 'New')
+  local material = getPart(0).main[1]
+  if not material then return end
+  local ok, err = pcall(function()
+    local hub, fwd = world(at), carDir(0, 0, 1)
+    for n = 1, 2 do
+      local old = n == 1
+      local rest = world(vec3(side * (cw.aabbSize.x / 2 + (old and 0.75 or 0.4) + (away or 0)), at.y, at.z)) + fwd * (along + (old and 0.25 or -0.1))
+      rest.y = groundY() + 0.06
+      local w = { nodes = {}, hub = hub, out = carDir(out.x, out.y, out.z), pull = 0.35, rest = rest, axis = vec3(0, 1, 0), angle = 0.6, t = old and 0 or 1, dir = 0 }
+      w.hold = { hub + fwd * 0.09, hub - fwd * 0.09 }
+      loose[id .. (old and 'Old' or 'New')] = w
+      F.shape(w, id, material, function(tube, box) draw(tube, box, old) end, old and rgbm(0.24, 0.15, 0.1, 1) or rgbm(0.72, 0.74, 0.77, 1))
+      moveLoose(w)
+    end
+  end)
+  if not ok then log(id .. ' failed: ' .. tostring(err)); dropLoose(id .. 'Old'); dropLoose(id .. 'New') end
+end
+
+function F.still(id, draws) -- nieruchome rzeczy: silnik pod maską, podpórka, leżanka
+  dropLoose(id)
+  local material = getPart(0).main[1]
+  if not material then return end
+  local w = { nodes = {}, t = 0, dir = 0 }
+  loose[id] = w
+  local ok, err = pcall(function()
+    for _, d in ipairs(draws) do F.shape(w, id, material, d[1], d[2]) end
+    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(q.base) end
+  end)
+  if not ok then log(id .. ' failed: ' .. tostring(err)); dropLoose(id) end
+end
+
+-- Silnik: środek górnej części, zmieści się pod maską każdego auta
+function F.engine()
+  local key = cw.index
+  F.engines = F.engines or {}
+  if F.engines[key] then return F.engines[key] end
+  local k = F.engineSide()
+  local front, rear = wheelLocal(0), wheelLocal(2)
+  local e = { k = k, w = cw.isOpenWheeler and 0.5 or 1 }
+  local z = k > 0 and front.z - 0.12 or cw.isOpenWheeler and rear.z + 0.62 or cw.enginePosition == 3 and rear.z - 0.15 or rear.z + 0.42
+  local b = hasPart('hood') and partBox('hood')
+  local y = b and math.min((b.y0 + b.y1) / 2, b.y1 - 0.1) or front.y + 0.38
+  e.p = vec3(0, math.max(front.y + 0.12, y - 0.06), z)
+  -- model ma własny silnik? wtedy rysujemy tylko wymieniane części
+  pcall(function()
+    local m = ac.findNodes('carRoot:' .. cw.index):findMeshes('{ ?ENGINE?, ?MOTOR? }')
+    for i = 1, m:size() do
+      local ref = m:at(i)
+      local name = table.concat((upperPath(ref)), ' ')
+      if not name:find('HOOD', 1, true) and not name:find('COVER', 1, true) then
+        local q = boxOf(ref)
+        if q and q.x1 - q.x0 > 0.2 and math.abs((q.z0 + q.z1) / 2 - z) < 0.6 then e.own = true end
+      end
+    end
+  end)
+  F.engines[key] = e
+  return e
+end
+
+-- Miejsca części pod maską względem silnika
+function F.bayPoint(id, n)
+  local e = F.engine()
+  local w = e.w
+  local at = ({ coil = vec3(0, 0.03, 0), plugs = vec3(0, 0, 0), filter = vec3(0.34 * w, 0, 0.12), turbo = vec3(-0.3 * w, -0.04, 0.05), pump = vec3(-0.3 * w, -0.02, -0.18), alternator = vec3(0.27 * w, -0.08, 0.24),
+    radiator = vec3(0, -0.06, 0.44), motor = vec3(0, 0.02, 0), oil = vec3(0.09 * w, 0.03, 0.17), exhaust = vec3(-0.24 * w, -0.06, -0.26) })[id] or vec3(0, 0, 0)
+  local p = e.p + vec3(at.x, at.y, at.z * e.k)
+  if not n then return p end
+  if id == 'coil' or id == 'plugs' then return e.p + vec3(0, at.y, (n - 2.5) * 0.095) end
+  if id == 'radiator' then return p + vec3((n % 2 == 0 and 1 or -1) * 0.22 * w, n > 2 and 0.03 or -0.1, 0) end
+  return p + vec3(0, 0.03, (n - 1.5) * 0.09)
+end
+
+F.DRAW = {
+  coil = function(tube, box, at) for n = 1, 4 do local q = F.bayPoint('coil', n); box(q, vec3(0.022, 0.018, 0.03)); tube({ q, q + vec3(0, -0.06, 0) }, 0.011) end end,
+  plugs = function(tube, box, at) for n = 1, 4 do local q = F.bayPoint('plugs', n); tube({ q + vec3(0, 0.015, 0), q + vec3(0, -0.05, 0) }, 0.008); tube({ q + vec3(0, -0.012, 0), q + vec3(0, -0.026, 0) }, 0.013) end end,
+  filter = function(tube, box, at) box(at, vec3(0.075, 0.04, 0.11)); tube({ at + vec3(-0.07, 0, 0), at + vec3(-0.2, 0.02, 0) }, 0.032) end,
+  turbo = function(tube, box, at) tube({ at + vec3(0, 0, -0.045), at + vec3(0, 0, 0.045) }, 0.062); tube({ at, at + vec3(0, 0.09, 0) }, 0.028); tube({ at + vec3(0, 0, 0.04), at + vec3(0, 0, 0.1) }, 0.034) end,
+  pump = function(tube, box, at) tube({ at + vec3(0, -0.05, 0), at + vec3(0, 0.05, 0) }, 0.034); tube({ at + vec3(0, 0.05, 0), at + vec3(0.09, 0.07, 0) }, 0.008) end,
+  alternator = function(tube, box, at) tube({ at + vec3(0, 0, -0.06), at + vec3(0, 0, 0.05) }, 0.06); tube({ at + vec3(0, 0, 0.05), at + vec3(0, 0, 0.075) }, 0.03) end,
+  radiator = function(tube, box, at) local w = F.engine().w; box(at, vec3(0.29 * w, 0.13, 0.022)); tube({ at + vec3(-0.27 * w, 0.14, 0), at + vec3(0.27 * w, 0.14, 0) }, 0.02) end,
+  exhaust = function(tube, box, at)
+    if cw.isOpenWheeler then tube({ at + vec3(0, 0, 0.2), at, at + vec3(0.08, 0.02, -0.3) }, 0.035); return end
+    local f = F.under('exhaust', 1); local r = F.under('exhaust', 3)
+    tube({ f + vec3(0, 0, 0.35), f, r, r + vec3(0, 0, -0.25) }, 0.03); tube({ (f + r) * 0.5 + vec3(0, 0, 0.18), (f + r) * 0.5 - vec3(0, 0, 0.18) }, 0.075)
+  end,
+  sump = function(tube, box, at) box(at + vec3(0, 0.03, 0), vec3(0.16, 0.035, 0.18)) end,
+  gearbox = function(tube, box, at) box(at + vec3(0, 0.05, 0), vec3(0.11, 0.075, 0.2)); tube({ at + vec3(0, 0.05, 0.2), at + vec3(0, 0.05, 0.3) }, 0.1) end,
+}
+
+function F.engineModel()
+  local e = F.engine()
+  if e.own then return end
+  local p, w = e.p, e.w
+  F.still('engineBlock', { { function(tube, box) box(p + vec3(0, -0.2, 0), vec3(0.17 * w, 0.14, 0.25)); box(p + vec3(0.2 * w, -0.09, 0), vec3(0.04 * w, 0.03, 0.2)) end, rgbm(0.16, 0.16, 0.17, 1) },
+    { function(tube, box) box(p + vec3(0, -0.035, 0), vec3(0.085 * w, 0.03, 0.23)) end, rgbm(0.45, 0.04, 0.03, 1) },
+    { function(tube, box)
+      for n = 1, 4 do local z = (n - 2.5) * 0.1; tube({ p + vec3(-0.1 * w, -0.08, z), p + vec3(-0.22 * w, -0.1, z), p + vec3(-0.26 * w, -0.2, z * 0.5) }, 0.017) end
+      tube({ p + vec3(0.12 * w, -0.02, 0.23 * e.k), p + vec3(0.16 * w, -0.03, 0.4 * e.k) }, 0.02)
+    end, rgbm(0.4, 0.4, 0.42, 1) } })
+end
+
+-- Miejsca pod autem; n = numer śruby
+function F.under(id, n)
+  local p = wheelLocal(0)
+  local rad = cw.wheels[0].tyreRadius and cw.wheels[0].tyreRadius > 0.1 and cw.wheels[0].tyreRadius or 0.32
+  local e, rear = F.engine(), wheelLocal(2)
+  local y = p.y - rad + 0.15
+  local s = (R and R.step and R.step.at == 'under' and R.step.idx or 1) == 0 and 1 or -1
+  if (cw.worldToLocal:transformPoint(cw.wheels[0].position)).x < 0 then s = -s end
+  if id == 'exhaust' then
+    local z0 = e.k > 0 and math.min(0.35, e.p.z - 0.5) or rear.z + 0.2
+    local z1 = rear.z - 0.25
+    if e.k < 0 then z1 = rear.z - 0.45 end
+    return vec3(s * 0.22, y + 0.02, z0 + (z1 - z0) * ((n or 2) - 1) / 2)
+  end
+  local at = vec3(s * 0.12, y, id == 'gearbox' and e.p.z - 0.62 * (e.k > 0 and 1 or -0.2) or e.p.z)
+  if not n then return at end
+  return at + vec3((n % 2 == 0 and 1 or -1) * 0.12, 0, (n > 2 and 1 or -1) * 0.13)
+end
+
+function F.stand(st)
+  local p, s = wheelLocal(st.idx)
+  local x, z = p.x - s * 0.1, 0.42
+  local y = F.under('sump').y
+  local floor = cw.worldToLocal:transformPoint(vec3(world(vec3(x, 0, z)).x, groundY(), world(vec3(x, 0, z)).z)).y
+  F.still('stand', { { function(tube, box)
+    local top = vec3(x, y + 0.03, z)
+    for _, q in ipairs({ { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }) do tube({ top + vec3(q[1] * 0.02, -0.08, q[2] * 0.02), vec3(x + q[1] * 0.12, floor + 0.01, z + q[2] * 0.12) }, 0.012) end
+    tube({ top + vec3(0, -0.12, 0), top }, 0.022); box(top + vec3(0, 0.008, 0), vec3(0.045, 0.008, 0.03))
+  end, rgbm(0.75, 0.5, 0.02, 1) } })
+end
+
+-- Co pojawia się przy aucie na początku kroku
+function F.enter(st)
+  local id, i = st.id, st.idx
+  if id == 'rodOff' then
+    local p, s = wheelLocal(i)
+    local f = i < 2 and -1 or 1
+    local a, b = p + vec3(-s * 0.03, 0, f * 0.14), p + vec3(-s * 0.33, 0.02, f * 0.14)
+    F.swap('rod' .. i, (a + b) * 0.5, vec3(s, 0, 0), s, f * 0.2, function(tube, box, old)
+      tube({ a, (a + b) * 0.5 + (old and vec3(0, -0.05, 0.03) or vec3(0, 0, 0)), b }, 0.011); tube({ a + vec3(0, 0.025, 0), a + vec3(0, -0.03, 0) }, 0.017)
+    end)
+  elseif id == 'discOff' then
+    local p, s = wheelLocal(i)
+    F.swap('disc' .. i, p, vec3(s, 0, 0), s, i < 2 and 0.3 or -0.3, function(tube, box) tube({ p + vec3(-s * 0.02, 0, 0), p + vec3(s * 0.01, 0, 0) }, 0.15); box(p + vec3(-s * 0.005, 0.05, 0.13), vec3(0.03, 0.055, 0.03)) end)
+  elseif id == 'underOff' and F.DRAW[st.part] then
+    local at = F.under(st.part)
+    F.swap(st.part, at, vec3(0, -0.15, 0), wheelLocal(i).x > 0 and 1 or -1, 0, function(tube, box, old) F.DRAW[st.part](tube, box, at, old) end, 1.25)
+  elseif id == 'hoodUp' then F.engineModel()
+  elseif id == 'bayOff' and not loose[st.part .. 'Old'] and F.DRAW[st.part] then
+    local at = F.bayPoint(st.part)
+    F.swap(st.part, at, vec3(0, 1, 0), 1, F.engine().k * 0.3, function(tube, box, old) F.DRAW[st.part](tube, box, at, old) end)
+  end
 end
 
 local function makeArms(i)
@@ -1813,6 +2501,9 @@ end
 local function dropJack(j)
   if j then for _, n in ipairs(j.nodes) do n.node:dispose() end end
 end
+
+function N.lift(j) return 0.05 + (j and j.high and cfg.JACK_HIGH_M or cfg.JACK_LIFT_M) end
+function N.pumps(st) return st.high and cfg.JACK_PUMPS_HIGH or cfg.JACK_PUMPS end
 
 local function makeJack(i)
   local p, s = wheelLocal(i)
@@ -1903,7 +2594,7 @@ local function lower(side) -- opuszcza i odjeżdża
   R.oldJacks[#R.oldJacks + 1] = j
 end
 function N.sideBusy(side, mine) -- ktoś właśnie podnosi tę stronę
-  local function lifting(st) return st and st.at == 'wheel' and st.idx % 2 == side and (st.id == 'jackIn' or st.id == 'jackUp') end
+  local function lifting(st) return st and (st.at == 'wheel' or st.at == 'under') and st.idx % 2 == side and (st.id == 'jackIn' or st.id == 'jackUp') end
   if R.jacks[side] and R.jacks[side].up then return false end
   if mine and lifting(R.step) then return true end
   for _, m in pairs(R.mates) do if lifting(R.steps[m.at]) then return true end end
@@ -1912,11 +2603,19 @@ end
 function N.sideOpen(side, g) -- na tej stronie zostało jeszcze inne koło do zrobienia
   if R.remote then
     for n, job in ipairs(L.decodeJobs(N.jobs[R.remote])) do
-      if n ~= R.gid and job.idx % 2 == side and job.state ~= '!' and (job.kind == 'W' or job.kind == 'A' or job.kind == 'T') then return true end
+      if n ~= R.gid and job.idx % 2 == side and job.state ~= '!' and (job.kind == 'W' or job.kind == 'A' or job.kind == 'T' or job.kind == 'U') then return true end
     end
     return false
   end
-  for n, x in ipairs(R.groups) do if n ~= g and x.at == 'wheel' and x.idx % 2 == side and not x.done then return true end end
+  for n, x in ipairs(R.groups) do if n ~= g and (x.at == 'wheel' or x.at == 'under') and x.idx % 2 == side and not x.done then return true end end
+  return false
+end
+
+function N.blocked(g) -- na tę pracę trzeba jeszcze poczekać
+  if g.at == 'wheel' or g.at == 'under' then return N.sideBusy(g.idx % 2) end
+  if g.at ~= 'toe' then return false end
+  if R.jacks[g.idx % 2] then return true end -- zbieżność dopiero na kołach
+  for _, x in ipairs(R.groups) do if x.at == 'wheel' and x.idx == g.idx and not x.done then return true end end
   return false
 end
 
@@ -1974,6 +2673,8 @@ local function findGlass()
   log('windscreen: ' .. #glass.list .. ' crack meshes, state readable ' .. tostring(glass.reliable) .. (ok and '' or ', ' .. tostring(err)))
 end
 
+N.findGlass = findGlass
+
 local function showCrack(on)
   for _, g in ipairs(glass.list) do
     if on then g.node:setVisible(true); g.mesh:setVisible(true)
@@ -1992,12 +2693,12 @@ local function trackGlass()
   if glass.fixed then
     if D.body[0] > glass.fixed + 5 then glass.fixed = nil else showCrack(false); return end
   end
-  if not D.glass then
+  if not D.glass and cfg.on.glass then
     if glass.reliable and cracked() or not glass.reliable and D.body[0] >= cfg.GLASS_MIN then
       D.glass = true
       log('windscreen cracked, front damage ' .. math.floor(D.body[0]))
     end
-  else showCrack(true) end -- naprawa przodu nie naprawia szyby
+  elseif D.glass then showCrack(true) end -- naprawa przodu nie naprawia szyby
 end
 
 -- Przenosi pracę na inne auto; części każdego auta pamiętamy osobno
@@ -2024,10 +2725,10 @@ function S.load()
   end)
 end
 
-function S.make(name, pos, loop, vol)
+function S.make(name, pos, loop, vol, far)
   if not S.folder or cfg.SOUNDS == 0 or saved.vol <= 0 then return nil end
   local ok, ev = pcall(function()
-    local e = ac.AudioEvent.fromFile({ filename = S.folder .. '/' .. name .. '.wav', use3D = true, loop = loop, minDistance = 2, maxDistance = 45 }, false)
+    local e = ac.AudioEvent.fromFile({ filename = S.folder .. '/' .. name .. '.wav', use3D = true, loop = loop, minDistance = 2, maxDistance = far or 45 }, false)
     e.volume, e.cameraInteriorMultiplier, e.cameraExteriorMultiplier, e.cameraTrackMultiplier = (vol or 1) * saved.vol, 1, 1, 1
     e:setPosition(pos)
     e:start()
@@ -2043,12 +2744,12 @@ function S.play(name, pos, vol)
 end
 
 -- key: kto hałasuje, name: nil = cisza
-function S.loop(key, name, pos, vol)
+function S.loop(key, name, pos, vol, far, pitch)
   local l = S.loops[key]
   if l and l.name ~= name then l.e:dispose(); S.loops[key] = nil; l = nil end
-  if l then l.e:setPosition(pos)
+  if l then l.e:setPosition(pos); if pitch then l.e.pitch = pitch end; if far and vol then l.e.volume = vol * saved.vol end
   elseif name then
-    local e = S.make(name, pos, true, vol)
+    local e = S.make(name, pos, true, vol, far)
     if e then S.loops[key] = { name = name, e = e } end
   end
 end
@@ -2076,9 +2777,9 @@ if ac.OnlineEvent then
   local I8, I16, I32, Str = ac.StructItem.byte, ac.StructItem.int16, ac.StructItem.int32, ac.StructItem.string
   local space = ac.SharedNamespace.ServerScript
   -- meldunek o naprawie: co sekundę i przy każdej zmianie
-  N.sendStatus = ac.OnlineEvent({ key = ac.StructItem.key('frpr_status_v1'), state = I8(), step = I8(), idx = I8(), at = I8(), total = I8(), act = I8(), wheels = I8(), secs = I16() }, function(sender, d)
+  N.sendStatus = ac.OnlineEvent({ key = ac.StructItem.key('frpr_status_v2'), parts = I8(), flags = I8(), state = I8(), step = I8(), idx = I8(), at = I8(), total = I8(), act = I8(), wheels = I8(), secs = I16() }, function(sender, d)
     if not sender or sender.index == 0 then return end
-    N.peers[sender.index] = { state = d.state, step = d.step, idx = d.idx, at = d.at, total = d.total, act = d.act == 1, wheels = d.wheels, secs = d.secs, time = now }
+    N.peers[sender.index] = { state = d.state, step = d.step, idx = d.idx, at = d.at, total = d.total, act = d.act == 1, wheels = d.wheels, parts = d.parts or 0, flags = d.flags or 0, secs = d.secs, time = now }
   end, space)
   -- lista prac przy moim aucie, żeby koledzy widzieli, co jest wolne
   N.sendJobs = ac.OnlineEvent({ key = ac.StructItem.key('frpr_jobs_v1'), list = Str(80) }, function(sender, d)
@@ -2167,9 +2868,52 @@ end
 function N.status()
   local mask, own = 0, cw == my and hidden or N.ctx[0][2]
   for i = 0, 3 do if own[i] then mask = mask + 2 ^ i end end
-  if not R or R.remote then return { state = mask > 0 and 2 or 0, wheels = mask } end
+  local off = 0
+  for n, id in ipairs(N.PARTS) do if own[id] then off = off + 2 ^ (n - 1) end end
+  local flags = Q.flags()
+  if not R or R.remote then return { state = (mask > 0 or off > 0) and 2 or flags > 0 and 3 or 0, wheels = mask, parts = off, flags = flags } end
   local st = R.steps[R.i]
-  return { state = 1, step = L.STEP_NO[st.id], idx = st.idx, at = math.min(255, R.i), total = math.min(255, #R.steps), act = R.started and 1 or 0, wheels = mask, secs = math.min(30000, math.floor(now - R.t0)) }
+  return { state = 1, step = L.STEP_NO[st.id], idx = st.id == 'engine' and L.PART_NO.motor or st.part and L.PART_NO[st.part] or st.idx, parts = off, flags = flags, at = math.min(255, R.i), total = math.min(255, #R.steps), act = R.started and 1 or 0, wheels = mask, secs = math.min(30000, math.floor(now - R.t0)) }
+end
+
+function N.jobWords(p) -- co robi inny gracz, z nazwą części
+  local at = L.stepAt(L.STEPS[p.step] or '')
+  local part = (at == 'engine' or at == 'under' or at == 'small') and L.PART_NO[p.idx]
+  return T(L.jobText(p.step)) .. (part and (at == 'small' and ' ' or ': ') .. partName(part) or '')
+end
+
+-- Zderzaki, spojler, szyba i maska zdjęte u innego gracza. Wycinanie z karoserii chwilę trwa, więc nigdy podczas jazdy
+N.PARTS = { 'z0', 'z1', 'wing', 'glass', 'hood' }
+function N.showParts(i, mask, dt)
+  local have = N.off and N.off[i] or 0
+  local c = ac.getCar(i)
+  if have == 0 and mask == 0 and not N.ctx[i] then return end
+  if not c or R and R.remote == i then return end
+  local own = { cw, parts, hidden, loose, cuts, glass, model, J }
+  local ctx = N.ctx[i] or { {}, {}, {}, {}, { list = {} } }
+  cw, parts, hidden, loose, cuts, glass, model = c, ctx[1], ctx[2], ctx[3], ctx[4], ctx[5], nil
+  local ok, err = pcall(function()
+    N.off = N.off or {}
+    local near = c.position:distance(sim.isVRConnected and sim.headsetPosition or sim.cameraPosition) < 60
+    for n, id in ipairs(N.PARTS) do
+      local want, on = L.bit(mask, n), L.bit(have, n)
+      if want and not on and near and (my.speedKmh < 15 or my.isInPitlane) then
+        if id == 'glass' and not glass.ready then N.findGlass() end
+        have = have + 2 ^ (n - 1)
+        if hasPart(id) and (id ~= 'glass' or #glass.list > 0) then takePartOff(id) end
+      elseif on and not want then
+        have = have - 2 ^ (n - 1)
+        if loose[id] and near then putPartOn(id) else dropLoose(id); if hidden[id] then setPart(id, true) end end
+      end
+    end
+    N.off[i] = have
+    for id in pairs(hidden) do if type(id) == 'string' then setPart(id, false) end end
+    updateLoose(dt)
+  end)
+  N.ctx[i] = { parts, hidden, loose, cuts, glass }
+  if not next(loose) and have == 0 then N.off[i] = nil; if not next(hidden) then N.ctx[i] = nil end end
+  cw, parts, hidden, loose, cuts, glass, model, J = own[1], own[2], own[3], own[4], own[5], own[6], own[7], own[8]
+  if not ok then log('parts of others failed: ' .. tostring(err)); N.off[i] = mask end
 end
 
 function N.showWheels(i, mask) -- koła zdjęte u innego gracza znikają też tutaj
@@ -2214,11 +2958,11 @@ function N.boost()
   return 1, nil
 end
 
-function N.update()
+function N.update(dt)
   -- meldunek o sobie
   if N.sendStatus and cfg.SHOW_OTHERS + (cfg.HELP ~= 'OFF' and 1 or 0) > 0 then
     local st = N.status()
-    local mark = table.concat({ st.state, st.step or 0, st.idx or 0, st.act or 0, st.wheels }, ',')
+    local mark = table.concat({ st.state, st.step or 0, st.idx or 0, st.act or 0, st.wheels, st.parts, st.flags }, ',')
     local wait = now - (N.sentAt or -9)
     if mark ~= N.sentMark and wait > 0.35 or st.state > 0 and wait > (st.state == 1 and 1 or 3) then
       if N.sendStatus(st) ~= false then N.sentMark = mark end
@@ -2227,12 +2971,13 @@ function N.update()
   end
   for i, p in pairs(N.peers) do
     local c = ac.getCar(i)
-    if not c or not c.isConnected or now - p.time > 6 then N.peers[i] = nil; p.state, p.wheels, p.act = 0, 0, false end
+    if not c or not c.isConnected or now - p.time > 6 then N.peers[i] = nil; p.state, p.wheels, p.parts, p.flags, p.act = 0, 0, 0, 0, false end
     if cfg.SHOW_OTHERS ~= 0 then
       if p.wheels > 0 or N.hid[i] and next(N.hid[i]) then pcall(N.showWheels, i, p.wheels) end
+      N.showParts(i, p.parts, dt)
       S.loop('car' .. i, p.state == 1 and p.act and c and L.loopSound(L.STEPS[p.step] or '') or nil, c and c.position, 0.8)
     end
-    if p.state ~= 1 then N.jobs[i] = nil end
+    if p.state == 0 or p.state == 2 then N.jobs[i] = nil end
     if p.state == 0 then N.peers[i] = nil end
   end
   N.updateTasks()
@@ -2342,6 +3087,11 @@ function F.makeTools(f)
     rod(w, id, vec3(0, -0.03, 0.075), vec3(0, t[1] * 0.68, 0.075), id == 'torque' and 0.013 or 0.0095, steel)
     rod(w, id, vec3(0, t[1] * 0.66, 0.075), vec3(0, t[1], 0.075), 0.0165, id == 'torque' and t[2] or dark)
   end
+  local w = { nodes = {}, len = 0.15 } -- pistolet do kleju: dysza, tuba i rękojeść
+  f.tools.glue = w
+  rod(w, 'glue', vec3(0, 0, 0), vec3(0, 0, 0.07), 0.008, dark)
+  rod(w, 'glue', vec3(0, 0, 0.07), vec3(0, 0, 0.29), 0.027, steel)
+  rod(w, 'glue', vec3(0, 0, 0.24), vec3(0, 0.16, 0.28), 0.014, red)
 end
 
 function F.get(key)
@@ -2429,7 +3179,7 @@ function F.hubs() -- śruby kół auta, przy którym pracujemy: { n, [koło] = p
   return h
 end
 
-function F.cfg() return setmetatable({ NUTS = F.hubs().n }, { __index = cfg }) end -- ustawienia dla auta, przy którym pracujemy
+function F.cfg() return setmetatable({ NUTS = F.hubs().n, OPEN = cw.isOpenWheeler or false }, { __index = cfg }) end -- ustawienia dla auta, przy którym pracujemy
 
 function F.nutSpots(i, n) -- miejsca śrub w układzie auta
   local p, s, w = wheelLocal(i)
@@ -2451,7 +3201,11 @@ end
 function F.point(st, now2)
   local c, d = cw.aabbCenter, cw.aabbSize
   local turn = math.floor(now2 / 1.2)
-  if st.at == 'wheel' then
+  if not st.id:find('^hood') then -- bez szukania maski w cudzym modelu
+    local own = F.points(st)
+    if own then return own[turn % #own + 1] end
+  end
+  if st.at == 'wheel' or st.at == 'under' then
     local p, s, w = wheelLocal(st.idx)
     if st.id == 'nutsOff' or st.id == 'nutsOn' or st.id == 'nutSwap' then local k = turn % 5 * 2 * math.pi / 5; return p + vec3(s * (w / 2 + 0.02), math.cos(k) * 0.055, math.sin(k) * 0.055) end
     if st.id == 'armOff' or st.id == 'armOn' then return p + vec3(-s * 0.23, -0.1, turn % 2 == 0 and 0.17 or -0.17) end
@@ -2478,7 +3232,44 @@ function F.plan(st, t, act, prog, jk, own)
   local j = { x = t.x, z = t.z, look = t, act = act, prog = prog, kneel = 1 }
   local id, key = st.id, st.at == 'zone' and 'z' .. st.idx or st.at == 'wheel' and st.idx or st.at
   local function grab(a, b) j.left, j.right = world(a), world(b) end
-  if st.at == 'wheel' then
+  if st.at == 'under' and not id:find('^jack') then
+    local p, s = wheelLocal(st.idx)
+    if id:find('^stand') then j.x, j.z = p.x + s * 0.55, t.z; grab(t + vec3(0, 0, 0.08), t - vec3(0, 0, 0.08))
+    else -- leży na leżance pod autem, głową do środka
+      j.lie, j.x, j.z, j.kneel, j.side, j.under, j.look = 1, s * (d.x / 2 + 0.35), t.z, 0, s, t, t + vec3(s * 4, 0, 0)
+      if id == 'underOff' or id == 'underOn' then j.tool, j.nut, j.n = 'wrench', t, vec3(0, -1, 0)
+      else grab(t + vec3(0, 0, 0.12), t - vec3(0, 0, 0.12)); key = st.part and st.part .. (id == 'underOut' and 'Old' or 'New') end
+    end
+  elseif st.at == 'engine' then
+    local e = F.engine()
+    if cw.isOpenWheeler then j.x, j.z = -0.95, t.z else j.x, j.z = 0.42, math.min(t.z * e.k + 0.92, c.z * e.k + d.z / 2 + 0.3) * e.k end
+    j.kneel = 0
+    if id == 'bayOff' or id == 'bayOn' then
+      if st.part == 'filter' or st.part == 'coil' then grab(t + vec3(0.03, 0.04, 0), t + vec3(-0.08, 0.05, 0)) else j.tool, j.nut, j.n = 'wrench', t, vec3(0, 1, 0) end
+    elseif id == 'hoodOff' or id == 'hoodOn' then j.tool, j.nut, j.n = 'wrench', t, vec3(0, 1, 0)
+    elseif id == 'hoodUp' or id == 'hoodDown' then
+      local w = own and loose.hood
+      if w and w.hinge then local m = pieceMatrix(w, w.t); j.left, j.right = m:transformPoint(w.hold[1]), m:transformPoint(w.hold[2]); j.z = (c.z * e.k + d.z / 2 + 0.25) * e.k
+      else grab(t + vec3(0.3, 0, 0), t - vec3(0.3, 0, 0)); if not cw.isOpenWheeler then j.z = (c.z * e.k + d.z / 2 + 0.25) * e.k end end
+      key = 'hood'
+    elseif id == 'bayOut' or id == 'bayIn' then grab(t + vec3(0.07, 0.03, 0), t - vec3(0.07, -0.03, 0)); key = st.part and st.part .. (id == 'bayOut' and 'Old' or 'New')
+    else
+      local r = act and math.sin(now * 7) * 0.05 or 0
+      grab(t + vec3(-0.12 + r, 0.05, 0.03), t + vec3(0.13, 0.05, 0.03 - r))
+    end
+  elseif st.at == 'scan' or st.at == 'look' or st.at == 'small' then
+    local s = t.x > 0 and 1 or -1
+    if st.at == 'small' then
+      local k = t.z > c.z and 1 or -1
+      if L.SMALL[st.idx] == 'wipers' then j.x, j.z = s * (d.x / 2 + 0.3), t.z else j.x, j.z = t.x + 0.1, c.z + k * (d.z / 2 + 0.35) end
+      j.kneel = t.y > 0.75 and 0 or 0.7
+      j.tool, j.nut, j.n = 'wrench', t, vec3(0, 0.6, k * 0.8)
+    else
+      j.x, j.kneel = t.x + s * 0.5, st.at == 'look' and 1 or 0
+      local r = act and math.sin(now * 3) * 0.1 or 0
+      grab(t + vec3(s * 0.04, 0.1 + r, 0.1), t + vec3(s * 0.04, 0.1 - r, -0.1))
+    end
+  elseif st.at == 'wheel' or st.at == 'toe' or st.at == 'under' then
     local p, s, w = wheelLocal(st.idx)
     local f = st.idx < 2 and 1 or -1 -- podnośnik stoi od strony środka auta, mechanik z drugiej
     local rad = cw.wheels[st.idx].tyreRadius and cw.wheels[st.idx].tyreRadius > 0.1 and cw.wheels[st.idx].tyreRadius or 0.32
@@ -2493,9 +3284,12 @@ function F.plan(st, t, act, prog, jk, own)
         h = cw.worldToLocal:transformPoint((j.left + j.right) * 0.5)
       else grab(h + vec3(0, 0, 0.08), h - vec3(0, 0, 0.08)) end
       j.x, j.z, j.look = math.max(math.abs(h.x), math.abs(p.x) + 0.6) * s + s * 0.42, h.z, vec3(p.x, p.y, h.z)
-    elseif id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap' or id == 'armOff' or id == 'armOn' then
-      j.tool = id == 'nutsOn' and 'torque' or F.hubs().n == 1 and id ~= 'armOff' and id ~= 'armOn' and 'gun' or 'wrench'
+    elseif id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap' or id == 'armOff' or id == 'armOn' or id:find('^ball') or id == 'rodOff' or id == 'rodOn' or id == 'discOff' or id == 'discOn' or id == 'toe' then
+      local nuts = id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap'
+      j.tool = nuts and F.hubs().n == 1 and 'gun' or id == 'nutsOn' and 'torque' or 'wrench'
       j.nut, j.n = t, vec3(s, 0, 0)
+    elseif id == 'rodOut' or id == 'rodIn' or id == 'discOut' or id == 'discIn' then grab(t + vec3(0, 0, 0.1), t - vec3(0, 0, 0.1)); key = id:sub(1, id:find('[OI]') - 1) .. st.idx .. (id:find('Out') and 'Old' or 'New')
+    elseif id:find('^bear') then local r = act and math.sin(now * 9) * 0.03 or 0; grab(t + vec3(s * (0.05 + r), 0.05, 0.05), t + vec3(s * (0.05 + r), -0.05, -0.05))
     elseif id == 'armOut' or id == 'armIn' then grab(t + vec3(0, 0, 0.12), t - vec3(0, 0, 0.12)); key = id == 'armOut' and 'armOld' .. st.idx or 'armNew' .. st.idx
     else grab(p + vec3(s * w * 0.3, 0.05, rad * 0.95), p + vec3(s * w * 0.3, 0.05, -rad * 0.95)) end
   elseif st.at == 'zone' then
@@ -2525,7 +3319,8 @@ function F.plan(st, t, act, prog, jk, own)
     local s = t.x < -0.1 and -1 or 1
     j.x, j.z, j.kneel = s * (d.x / 2 + 0.3), t.z + 0.05, 0
     local r = act and math.sin(now * 6) * 0.06 or 0
-    grab(t + vec3(s * 0.02, 0.03, r), t + vec3(s * 0.14, 0.02, r + 0.16))
+    if id == 'sealOn' then j.tool, j.nut, j.n = 'glue', t + vec3(0, 0, act and (prog - 0.5) * -0.25 or 0), vec3(s * 0.4, 0.8, 0.3)
+    else grab(t + vec3(s * 0.02, 0.03, r), t + vec3(s * 0.14, 0.02, r + 0.16)) end
   elseif st.at == 'fuel' then
     local s = t.x > 0 and 1 or -1
     j.x, j.z, j.kneel = t.x + s * 0.78, t.z - 0.25, 0
@@ -2539,9 +3334,10 @@ function F.plan(st, t, act, prog, jk, own)
   -- część w drodze albo leżąca obok: dłonie trzymają ją tam, gdzie teraz jest
   local w = own and loose[key]
   if own and not (w and w.hold and w.dir ~= 0 and w.t > 0 and w.t < 1) and st.at == 'wheel' then
-    for _, k in ipairs({ st.idx, 'armOld' .. st.idx, 'armNew' .. st.idx }) do local x = loose[k]; if x and x.hold and x.dir ~= 0 and x.t > 0 and x.t < 1 then w = x end end
+    for _, k in ipairs({ st.idx, 'armOld' .. st.idx, 'armNew' .. st.idx, 'rod' .. st.idx .. 'Old', 'rod' .. st.idx .. 'New', 'disc' .. st.idx .. 'Old', 'disc' .. st.idx .. 'New' }) do local x = loose[k]; if x and x.hold and x.dir ~= 0 and x.t > 0 and x.t < 1 then w = x end end
   end
-  if w and w.hold and (w.t > 0 and w.t < 1 and w.dir ~= 0 or (id == 'wheelOn' or id == 'partOn' or id == 'wingIn' or id == 'glassIn' or id == 'armIn') and w.dir >= 0) then
+  if w and w.hinge then w = nil end
+  if w and w.hold and st.at ~= 'under' and (w.t > 0 and w.t < 1 and w.dir ~= 0 or (id == 'wheelOn' or id == 'rodIn' or id == 'discIn' or id == 'bayIn' or id == 'partOn' or id == 'wingIn' or id == 'glassIn' or id == 'armIn') and w.dir >= 0) then
     local m = pieceMatrix(w, w.t)
     j.left, j.right, j.tool = m:transformPoint(w.hold[1]), m:transformPoint(w.hold[2]), nil
     local q = cw.worldToLocal:transformPoint((j.left + j.right) * 0.5)
@@ -2568,7 +3364,7 @@ function F.update(f, j, dt, hideBody)
   local goal = L.around(a, { x = j.x - c.x, z = j.z - c.z }, bx, bz)
   local all = 0
   do local q = a; for _, g in ipairs(goal) do all = all + math.sqrt((g.x - q.x) ^ 2 + (g.z - q.z) ^ 2); q = g end end
-  local far = all > (f.walking and 0.12 or 0.7)
+  local far = all > (f.walking and 0.12 or 0.7) and not (j.lie and (f.lie or 0) > 0) -- na leżance przesuwa się bez wstawania
   f.walking = far
   local speed = math.max(0.5, math.min(4.5, all * 2.4)) * (far and math.max(0.15, 1 - f.kneel * 1.3) or 1)
   local dx, dz = goal[1].x - a.x, goal[1].z - a.z
@@ -2588,6 +3384,23 @@ function F.update(f, j, dt, hideBody)
   local at = world(vec3(f.x, 0, f.z))
   local up = vec3(0, 1, 0)
   local root = G.rows(G.cross(up, ahead), up, ahead, vec3(at.x, ground, at.z))
+  f.lie = math.max(0, math.min(1, (f.lie or 0) + (j.lie and not far and 1 or -1) * dt * 1.6))
+  if f.lie > 0 then -- kładzie się na plecach i wjeżdża głową pod auto
+    local e = f.lie * f.lie * (3 - 2 * f.lie)
+    local s = j.side or f.side or 1
+    f.side = s
+    local head = carDir(-s, 0, 0)
+    head = vec3(head.x, 0, head.z):normalize()
+    local spine = (vec3(0, 1, 0) * (1 - e) + head * e + vec3(0, 0.001, 0)):normalize() -- od stóp do głowy
+    local chest = vec3(0, 1, 0) * e - head * (1 - e)
+    chest = (chest - spine * chest:dot(spine)):normalize()
+    local q = j.under or f.under or j.look
+    f.under = q
+    local under = world(vec3(q.x, 0, q.z)) - head * 1.5
+    f.lieAt = f.lieAt and f.lieAt + (under - f.lieAt) * (1 - math.exp(-6 * dt)) or under
+    local foot = vec3(at.x, ground, at.z) * (1 - e) + vec3(f.lieAt.x, ground + 0.13, f.lieAt.z) * e
+    root = G.rows(G.cross(spine, chest), spine, chest, foot)
+  else f.lieAt = nil end
   local back = G.inv(root)
 
   -- narzędzie i dłonie
@@ -2618,7 +3431,7 @@ function F.update(f, j, dt, hideBody)
         if arm:length() < 0.05 then arm = ahead * -1 end
         arm = arm:normalize()
         local swing = 0
-        if j.act then swing = tool == 'torque' and 1.5 * math.min(1, j.prog or 0) - 0.5 or 0.42 * math.sin(f.t * 11) elseif tool == 'torque' then swing = -0.5 end
+        if tool == 'glue' then swing = 0 elseif j.act then swing = tool == 'torque' and 1.5 * math.min(1, j.prog or 0) - 0.5 or 0.42 * math.sin(f.t * 11) elseif tool == 'torque' then swing = -0.5 end
         f.swing = (f.swing or 0) + (swing - (f.swing or 0)) * (1 - math.exp(-20 * dt))
         local y = arm * math.cos(f.swing) + G.cross(n, arm) * math.sin(f.swing)
         m = G.rows(G.cross(y, n), y, n, nut)
@@ -2667,6 +3480,16 @@ function F.update(f, j, dt, hideBody)
   f.pose = pose
 end
 
+function N.peerStep(p) -- krok innego gracza z jego meldunku
+  local id = L.STEPS[p.step]
+  local st = { id = id, idx = p.idx, at = L.stepAt(id), n = 4 }
+  if st.at == 'engine' then st.part, st.idx = L.PART_NO[p.idx], 0; st.n = st.part and L.FAULT[st.part] and L.FAULT[st.part].n or 1
+  elseif st.at == 'under' then st.part, st.idx = L.PART_NO[p.idx] or 'sump', 1; st.n = L.FAULT[st.part].n or 1
+  elseif st.at == 'small' then st.part, st.idx = L.PART_NO[p.idx], math.max(1, p.idx - 12)
+  elseif st.at == 'look' then st.idx = 0 end
+  return st
+end
+
 function F.ground() -- ziemia pod autem, przy którym stoi mechanik
   if R and R.ground and cw.index == (R.remote or 0) then return R.ground end
   return groundY()
@@ -2705,7 +3528,7 @@ function F.frame(dt)
             local was = cw
             cw = c -- tylko położenie auta, bez zmiany części
             local ok, err = pcall(function()
-              local st = { id = L.STEPS[p.step], idx = p.idx, at = p.step <= 12 and 'wheel' or p.step <= 17 and 'zone' or p.step <= 21 and 'wing' or p.step <= 25 and 'glass' or p.step == 26 and 'engine' or 'fuel' }
+              local st = N.peerStep(p)
               F.update(f, F.plan(st, F.point(st, now), p.act, (now * 0.4) % 1, nil, false), dt)
             end)
             cw = was
@@ -2764,7 +3587,7 @@ function F.dot(x, y, r, i, t)
   ui.drawCircle(vec2(x, y), r, F.color(i, t), 24, i == R.sel and 5 or 3)
   if t.prog > 0 then
     local c = t.bad and RED or GREEN
-    if R.step.kind == 'torque' and not t.done then c = (L.level.blind or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
+    if R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
     ui.drawCircleFilled(vec2(x, y), (r - 4) * math.sqrt(math.min(1, t.prog)), c, 24)
   end
   F.spots[#F.spots + 1] = { x = x, y = y, r = r + 6, i = i }
@@ -2885,13 +3708,17 @@ function enterStep(i)
   if R.step.id:find('^jack') then
     local side = R.step.idx % 2
     J = R.jacks[side]
-    if R.step.id ~= 'jackDown' and J and J.up then enterStep(i + 1); return end -- strona już wisi
+    if R.step.id ~= 'jackDown' and J and J.up and (J.high or not R.step.high or R.step.id == 'jackIn') then enterStep(i + 1); return end -- strona już wisi
     if not J then J = makeJack(R.step.idx); R.jacks[side] = J end
+    if R.step.high then J.high = true end
   end
+  F.enter(R.step)
   R.targets = makeTargets(R.step)
+  if R.step.id == 'jackUp' and J.up then R.targets[1].count, R.targets[1].prog = cfg.JACK_PUMPS, cfg.JACK_PUMPS / cfg.JACK_PUMPS_HIGH end -- wisi nisko, dopompowujemy
+  if R.step.id == 'toe' then Q.toeStart(R.step) end
   R.sel, R.needRelease, R.started = 1, true, false
   if R.step.id == 'fuel' then makeCan(); R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
-  if R.step.id == 'armOff' then makeArms(R.step.idx) end
+  if R.step.id == 'ballOff' then makeArms(R.step.idx) end
 end
 
 local function releaseHands()
@@ -2922,8 +3749,9 @@ local function stopRepair(apply)
   physics.forceUserBrakesFor(0)
   if apply then
     applyRepairs(r.fix)
-    local best = r.note and '   ' .. r.note or ''
-    say(T('done', L.fmtTime(now - r.t0)) .. best, 6, GREEN)
+    Q.after(r)
+    local best = r.note and '   ' .. r.note or r.still and '   ' .. T('stillShort') or ''
+    if r.again and note then N.info = { note.text, note.color } else say(T('done', L.fmtTime(now - r.t0)) .. best, 6, GREEN) end
     S.play('done', world(vec3(0, 1, 0)))
     if cfg.CHAT ~= 0 and #r.log > 0 and ac.sendChatMessage then
       ac.sendChatMessage(L.cut8(string.format((L.TEXT[cfg.LANGUAGE] or L.TEXT.EN).chat, table.concat(r.log, ', '), L.fmtTime(now - r.t0)), 180))
@@ -2943,7 +3771,8 @@ local function startRepair(plan)
 end
 
 -- Krótkie dźwięki przy ukończeniu kroku
-S.ON = { wheelOff = 'off', partOff = 'off', wingOut = 'off', armOut = 'off', glassOut = 'glass', glassIn = 'glass', wheelOn = 'on', partOn = 'on', wingIn = 'on', armIn = 'on', jackIn = 'on', capOff = 'click', capOn = 'click', panel = 'on' }
+S.ON = { wheelOff = 'off', partOff = 'off', wingOut = 'off', armOut = 'off', glassOut = 'glass', glassIn = 'glass', wheelOn = 'on', partOn = 'on', wingIn = 'on', armIn = 'on', jackIn = 'on', capOff = 'click', capOn = 'click', panel = 'on',
+  rodOut = 'off', rodIn = 'on', discOut = 'off', discIn = 'on', bearOn = 'on', hoodUp = 'off', hoodDown = 'on', bayOut = 'click', bayIn = 'click', underOut = 'off', underIn = 'on', standIn = 'on', standOut = 'off', scan = 'done' }
 
 -- Co widać po ukończeniu kroku (też u kolegi, który patrzy na tę pracę)
 local function showStep(st)
@@ -2958,17 +3787,30 @@ local function showStep(st)
   elseif id == 'wingIn' then putPartOn('wing')
   elseif id == 'glassOut' then takePartOff('glass')
   elseif id == 'glassIn' then putPartOn('glass')
-  elseif id == 'capOn' then dropLoose('can') end
+  elseif id == 'capOn' then dropLoose('can')
+  elseif id == 'hoodUp' then takePartOff('hood')
+  elseif id == 'hoodDown' then dropLoose('engineBlock'); putPartOn('hood')
+  elseif id == 'standIn' then F.stand(st)
+  elseif id == 'standOut' then dropLoose('stand')
+  elseif id == 'rodOut' or id == 'discOut' or id == 'rodIn' or id == 'discIn' or id == 'bayOut' or id == 'bayIn' or id == 'underOut' or id == 'underIn' then
+    local out = id:find('Out') ~= nil
+    local name = st.part or (id:find('^rod') and 'rod' or 'disc') .. i
+    -- przy świecach wracają te same cewki
+    local w = loose[name .. ((out or st.old) and 'Old' or 'New')]
+    if w then w.dir = out and 1 or -1 end
+    if out and not R.remote then Q.show(st) end
+  end
 end
 
 -- Co krok zmienia w stanie mojego auta
 local function applyStep(st, bad, torn)
   local id, i = st.id, st.idx
-  if id == 'armOn' then D.susp[i], R.fix.susp[i] = 0, true
+  if id == 'armOn' then D.susp[i], R.fix.susp[i], D.straight[i] = 0, true, nil
   elseif id == 'wheelOn' then
     if st.tyre then
       if D.lost[i] then D.lost[i] = false end
       R.fix.tyre[i] = st.tyre
+      D.wheel[i].puncture, D.wknown[i].puncture, D.flat[i] = nil, nil, nil
     end
   elseif id == 'nutsOn' then
     risk[i], strip[i], riskM[i] = bad > 0 and F.hubs().n == 1 and 3 or bad, torn, 0 -- jedna centralna śruba trzyma całe koło
@@ -2978,14 +3820,17 @@ local function applyStep(st, bad, torn)
     if i == 1 and D.wing then D.wingKeeps = math.max(D.wingKeeps, D.body[1] * 0.3) end -- krzywy spojler dalej przeszkadza
     D.body[i], R.fix.body = 0, true
   elseif id == 'wingOn' then D.wing, D.wingKeeps, R.fix.body = false, 0, true
-  elseif id == 'glassIn' then D.glass, glass.fixed = false, D.body[0]
-  elseif id == 'engine' then D.engine, R.fix.engine = 1000, true end
+  elseif id == 'glassPress' then D.glass, glass.fixed = false, D.body[0]
+  elseif id == 'engine' then D.engine, R.fix.engine = 1000, true
+  elseif id == 'scan' then Q.scan() end
+  if st.fix then Q.fixed(st) end
 end
 
 local function logJob(st, secs, name)
   local texts = L.TEXT[cfg.LANGUAGE] or L.TEXT.EN
-  local key = st.at == 'wheel' and (st.job == 'arm' and 'arm' or 'wheel') or st.at == 'zone' and 'z' .. st.idx or st.at == 'engine' and 'zengine' or st.at
-  R.log[#R.log + 1] = (texts[key] or key):lower() .. (st.at == 'wheel' and ' (' .. texts['w' .. st.idx] .. ')' or '') .. ' ' .. L.fmtTime(secs) .. (name and ' [' .. name .. ']' or '')
+  if st.at == 'scan' or st.at == 'look' then return end
+  local key = st.at == 'toe' and 'toe' or st.at == 'under' and 'under' or st.at == 'small' and 'n_' .. L.SMALL[st.idx] or st.at == 'wheel' and (st.job == 'arm' and 'arm' or 'wheel') or st.at == 'zone' and 'z' .. st.idx or st.at == 'engine' and 'zengine' or st.at
+  R.log[#R.log + 1] = (texts[key] or key):lower() .. ((st.at == 'wheel' or st.at == 'toe') and ' (' .. texts['w' .. st.idx] .. ')' or '') .. ' ' .. L.fmtTime(secs) .. (name and ' [' .. name .. ']' or '')
 end
 
 -- Następna wolna praca; gdy zostały tylko te u kolegów, czekamy na nich
@@ -2993,7 +3838,7 @@ local function nextGroup()
   local busy = false
   for _, g in ipairs(R.groups) do
     if not g.done then
-      if not g.by and not (g.at == 'wheel' and N.sideBusy(g.idx % 2)) then enterStep(g.first); return end
+      if not g.by and not N.blocked(g) then enterStep(g.first); return end
       busy = true
     end
   end
@@ -3036,7 +3881,7 @@ local function finishStep()
   if not R.remote then applyStep(st, R.bad, R.torn) end
   if st.only then nextGroup(); return end
   local after = R.steps[R.i + 1]
-  local stay = st.id == 'nutsOn' and not st.last and after.id == 'jackDown' and N.sideOpen(st.idx % 2, st.g) -- drugie koło tej strony czeka, auto zostaje w górze
+  local stay = (st.id == 'nutsOn' or st.id == 'standOut') and not st.last and after and after.id == 'jackDown' and N.sideOpen(st.idx % 2, st.g) -- drugie koło tej strony czeka, auto zostaje w górze
   if not st.last and not stay then enterStep(R.i + 1); return end
   local secs = (R.jobEnd or now) - R.jobT
   if st.job and not R.poor then
@@ -3074,15 +3919,16 @@ local function followMate(m, g, k, n)
     local side = st.idx % 2
     local j = R.jacks[side]
     if st.id == 'jackIn' and not j then j = makeJack(st.idx); j.come = true; R.jacks[side] = j
-    elseif st.id == 'jackUp' and j and not j.up then j.goal = 0.05 + cfg.JACK_LIFT_M; setUp(j)
+    elseif st.id == 'jackUp' and j and not j.up then j.high = j.high or st.high; j.goal = N.lift(j); setUp(j)
     elseif st.id == 'jackDown' and not N.sideOpen(side, st.g) then lower(side) end
     showStep(st)
     m.at = m.at + 1
-    if m.at <= g.last and R.steps[m.at].id == 'armOff' then makeArms(st.idx) end
+    if m.at <= g.last then if R.steps[m.at].id == 'ballOff' then makeArms(st.idx) end; F.enter(R.steps[m.at]) end
   end
   if m.at <= g.last and R.steps[m.at].id == 'jackUp' and R.jacks[g.idx % 2] and not R.jacks[g.idx % 2].up then
     local j = R.jacks[g.idx % 2]
-    local goal = (0.05 + cfg.JACK_LIFT_M) * math.min(1, (n or 0) / cfg.JACK_PUMPS)
+    j.high = j.high or R.steps[m.at].high
+    local goal = N.lift(j) * math.min(1, (n or 0) / N.pumps(R.steps[m.at]))
     if goal > j.goal then j.goal, j.swing = goal, 1; S.play('pump', j.grip, 0.7) end
   end
 end
@@ -3090,10 +3936,15 @@ end
 -- Kolega odszedł w połowie: praca wraca na listę, a części na auto
 local function releaseMate(n)
   local m, g = R.mates[n], R.groups[n]
-  if g.at == 'wheel' and N.sideBusy(g.idx % 2) then lower(g.idx % 2) end -- nie zdążył podnieść
+  if (g.at == 'wheel' or g.at == 'under') and N.sideBusy(g.idx % 2) then lower(g.idx % 2) end -- nie zdążył podnieść
   R.mates[n] = nil
   local id = g.at == 'wheel' and g.idx or g.at == 'zone' and 'z' .. g.idx or g.at
   if g.at == 'wheel' then dropLoose('armOld' .. g.idx); dropLoose('armNew' .. g.idx) end
+  if g.at == 'engine' then id = 'hood'; dropLoose('engineBlock') end
+  for k = g.first, g.last do -- narysowane części tej pracy
+    local st = R.steps[k]
+    for _, q in ipairs({ st.part, st.at == 'wheel' and 'rod' .. st.idx or nil, st.at == 'wheel' and 'disc' .. st.idx or nil, st.at == 'under' and 'stand' or nil }) do dropLoose(q .. 'Old'); dropLoose(q .. 'New'); dropLoose(q) end
+  end
   if loose[id] then dropLoose(id) end
   if hidden[id] and not (type(id) == 'number' and D.lost[id]) then setPart(id, true) end
   g.by, g.byId = nil, nil
@@ -3103,7 +3954,7 @@ function N.onTask(sender, d)
   local g, m = R.groups[d.g], R.mates[d.g]
   if not g then return end
   if d.op == 1 then
-    if g.done or g.by or g.kind == 'F' or not sender.isInPitlane or g.at == 'wheel' and N.sideBusy(g.idx % 2, true) then N.jobsMark = nil; return end
+    if g.done or g.by or g.own or not sender.isInPitlane or (g.at == 'wheel' or g.at == 'under') and N.sideBusy(g.idx % 2, true) then N.jobsMark = nil; return end
     for _, x in pairs(R.mates) do if x.car == sender.index then return end end
     g.by, g.byId = sender.index, sender.sessionID
     R.mates[d.g] = { car = sender.index, name = ac.getDriverName(sender.index) or '?', at = g.first, time = now, t0 = now }
@@ -3128,8 +3979,10 @@ local function completeTarget(t)
   if t.tape then finishTape(); return end
   if R.step.kind == 'torque' then S.play(t.bad == 'strip' and 'strip' or 'click', world(t.p)) elseif R.step.kind == 'hold' then S.play('click', world(t.p), 0.7) end
   if R.step.id == 'nutsOn' then R.lastNut = R.sel end
+  if R.step.id == 'look' then Q.looked(R.sel) end
+  if R.step.id == 'toe' then finishStep(); return end
   local nextSel = firstOpen(R.sel)
-  if not nextSel then finishStep() elseif not L.level.pick then R.sel = nextSel end -- na trudnym śrubę wybiera kierowca
+  if not nextSel then finishStep() elseif not L.level.pick or R.step.id == 'look' then R.sel = nextSel end -- na trudnym śrubę wybiera kierowca
 end
 
 function N.besideNut(i) -- śruba obok ostatnio dokręconej, a koło dokręca się na krzyż
@@ -3205,7 +4058,7 @@ local function updateRepair(dt)
   end
   if R.step.kind == 'wait' then
     for _, g in ipairs(R.groups) do
-      if not g.done and (not g.by or g.by == 0) and not (g.at == 'wheel' and N.sideBusy(g.idx % 2)) then nextGroup(); return end
+      if not g.done and (not g.by or g.by == 0) and not N.blocked(g) then nextGroup(); return end
     end
     local n, m = next(R.mates)
     if not m then nextGroup(); return end
@@ -3237,9 +4090,9 @@ local function updateRepair(dt)
       if R.remote then N.leave = { host = R.remote, g = R.gid, n = 3 }; stopRepair(false); return end
       if next(R.mates) then say(T('quitMate'), 2, YELLOW); return end
       for id in pairs(hidden) do if type(id) == 'number' and not D.lost[id] then say(T('quitNo'), 2, YELLOW); return end end
-      if R.step.at == 'wheel' then
+      if R.step.at == 'wheel' or R.step.at == 'under' then
         -- przerwać można, zanim zacznie się koło; podniesioną stronę trzeba najpierw opuścić
-        local fresh = R.step.id == 'jackIn' or (R.step.id == 'nutsOff' or R.step.id == 'nutSwap') and R.targets[1].prog == 0 and firstOpen(1) == 1
+        local fresh = R.step.id == 'jackIn' or R.step.id == 'standIn' or (R.step.id == 'nutsOff' or R.step.id == 'nutSwap') and R.targets[1].prog == 0 and firstOpen(1) == 1
         if not fresh or R.step.only then say(T('quitNo'), 2, YELLOW); return end
         for _, t in ipairs(R.targets) do if t.done then say(T('quitNo'), 2, YELLOW); return end end
       end
@@ -3257,6 +4110,7 @@ local function updateRepair(dt)
 
   local t = R.targets[R.sel]
   local kind = t.tape and 'hold' or R.step.kind
+  L.scale = R.step.scale or 1
   if kind == 'wait' then return end
   if t.done then if not act then R.needRelease = false end; return end -- czeka na wybór następnej śruby
   if R.needRelease and (kind ~= 'pump' or act) then
@@ -3267,25 +4121,42 @@ local function updateRepair(dt)
   if kind == 'tap' then
     if act then completeTarget(t) end
   elseif kind == 'pump' then
-    if act and t.count ~= cfg.JACK_PUMPS then
+    local pumps = N.pumps(R.step)
+    if act and t.count ~= pumps then
       t.count = (t.count or 0) + 1
-      t.prog = t.count / cfg.JACK_PUMPS
+      t.prog = t.count / pumps
       S.play('pump', J.grip)
-      J.swing, J.goal = 1, (0.05 + cfg.JACK_LIFT_M) * t.prog
+      J.swing, J.goal = 1, N.lift(J) * t.prog
       R.needRelease = true
     end
     -- krok kończy się, gdy auto naprawdę wisi (albo po 4 s, gdyby gra nie pozwoliła go unieść)
-    if t.count == cfg.JACK_PUMPS then
+    if t.count == pumps then
       t.wait = (t.wait or 0) + dt
-      if (R.remote and t.wait > 1 or jackRise(J) > cfg.JACK_LIFT_M * 0.75) and t.wait > 0.6 or t.wait > 4 then completeTarget(t) end
+      if (R.remote and t.wait > 1 or jackRise(J) > (N.lift(J) - 0.05) * 0.75) and t.wait > 0.6 or t.wait > 4 then completeTarget(t) end
     end
   elseif kind == 'hold' then
     R.started = act
     if act then
       t.prog = t.prog + dt * boost / (t.tape and cfg.TAPE_SECS or R.step.secs)
-      if R.step.id == 'jackDown' then J.goal = (0.05 + cfg.JACK_LIFT_M) * math.max(0, 1 - t.prog) end
+      if R.step.id == 'jackDown' then J.goal = N.lift(J) * math.max(0, 1 - t.prog) end
       if t.prog >= 1 then R.started = false; completeTarget(t) end
     end
+  elseif kind == 'oil' then -- poziom widać tylko teraz, na bagnecie
+    R.started = act
+    if act then R.oil = math.min(1, (R.oil or (R.remote and 0.3 or D.oil)) + dt * 0.2 * boost) end
+    t.prog = R.oil or (R.remote and 0.3 or D.oil)
+    if t.prog >= 1 then R.started, R.oil = false, nil; completeTarget(t) end
+  elseif kind == 'toe' then
+    R.started = act
+    if act and R.sel < 3 then
+      local v = R.toe
+      R.toe = math.max(-9, math.min(9, v + (R.sel == 1 and -1 or 1) * dt * (L.level.pick and 3.4 or 2.2)))
+      if L.level.stop and v * R.toe <= 0 then R.toe, R.started, R.needRelease = 0, false, true; R.sel = 3 end
+      t.prog = (now * 0.6) % 1
+    elseif act then
+      t.prog = t.prog + dt / 0.6
+      if t.prog >= 1 then R.started = false; completeTarget(t) end
+    else R.targets[1].prog, R.targets[2].prog, R.targets[3].prog = 0, 0, 0 end
   elseif kind == 'fuel' then
     R.started = act
     if act then
@@ -3313,12 +4184,12 @@ local function updateRepair(dt)
       if R.step.id ~= 'nutsOn' and s ~= 'ok' then -- śruby części trzeba poprawić od razu
         t.nm, t.prog, R.needRelease = 0, 0, true
         S.play('strip', world(t.p), 0.6)
-        say(T('again', L.NM_OK, L.NM_OVER), 2.5, RED)
+        if R.step.glue then say(T('glueBad'), 2.5, RED) else say(T('again', L.nm(L.NM_OK), L.nm(L.NM_OVER)), 2.5, RED) end
         return
       end
       if s == 'ok' and N.besideNut(R.sel) then s = 'cross' end
       t.bad = s ~= 'ok' and s or nil
-      say(s == 'strip' and T('strip') or T(s, math.floor(t.nm + 0.5)), s == 'cross' and 3 or 1.5, s == 'ok' and GREEN or RED)
+      say(R.step.glue and T('glueOk') or s == 'strip' and T('strip') or T(s, L.nm(t.nm)), s == 'cross' and 3 or 1.5, s == 'ok' and GREEN or RED)
       local held = I.act
       completeTarget(t)
       if R then R.needRelease = held end
@@ -3330,7 +4201,16 @@ end
 
 function N.myMark() return string.char(64 + my.sessionID % 60) end
 
+function N.partNames(kind, mask)
+  local t = {}
+  for n, id in ipairs(kind == 'E' and L.BAY or L.UNDER) do if L.bit(mask or 0, n) then t[#t + 1] = partName(id) end end
+  return table.concat(t, ', ')
+end
 function N.jobName(job)
+  if job.kind == 'E' or job.kind == 'U' then local x = N.partNames(job.kind, job.mask); return x ~= '' and x or T(job.kind == 'E' and 'zengine' or 'under') end
+  if job.kind == 'K' then return partName(L.SMALL[job.idx]) end
+  if job.kind == 'R' then return T('mToe', T('w' .. job.idx)) end
+  if job.kind == 'D' or job.kind == 'L' then return T(job.kind == 'D' and 'mScan' or 'mLook') end
   if job.kind == 'W' then return T('t_wheel') .. ' (' .. T('w' .. job.idx) .. ')' end
   if job.kind == 'A' then return T('t_arm') .. ' (' .. T('w' .. job.idx) .. ')' end
   if job.kind == 'T' then return T('t_tight') .. ' (' .. T('w' .. job.idx) .. ')' end
@@ -3341,9 +4221,9 @@ end
 function N.freeJobs(i)
   local r = {}
   for g, job in ipairs(L.decodeJobs(N.jobs[i])) do
-    local lifting = (job.kind == 'W' or job.kind == 'A' or job.kind == 'T') and L.sideState(N.jobs[i], job.idx % 2) == '2' -- chwilę poczeka, aż ta strona pójdzie w górę
-    if job.state == '.' and job.kind ~= 'F' and not lifting then
-      r[#r + 1] = { label = N.jobName(job):gsub('^%l', string.upper), take = g, time = L.estimate(L.taskSteps(job, cfg, nil), cfg) }
+    local lifting = (job.kind == 'W' or job.kind == 'A' or job.kind == 'T' or job.kind == 'U') and L.sideState(N.jobs[i], job.idx % 2) == '2' -- chwilę poczeka, aż ta strona pójdzie w górę
+    if job.state == '.' and not lifting then
+      r[#r + 1] = { label = N.jobName(job):gsub('^[%l\196\197\195][\128-\191]?', L.big), take = g, time = L.estimate(L.taskSteps(job, cfg, nil), cfg) }
     end
   end
   return r
@@ -3362,9 +4242,10 @@ local function startTask(i, g)
   R = { steps = steps, t0 = now, fix = { susp = {}, tyre = {} }, quit = 0, log = {}, mates = {}, jacks = {}, oldJacks = {}, remote = i, gid = g, groups = L.groups(steps), skips = countSkips(steps) }
   note = nil
   R.ground = groundY()
-  if cfg.USE_JACK ~= 0 and steps[1].at == 'wheel' and L.sideState(N.jobs[i], job.idx % 2) == '1' then -- właściciel już podniósł tę stronę
+  if cfg.USE_JACK ~= 0 and (steps[1].at == 'wheel' or steps[1].at == 'under') and L.sideState(N.jobs[i], job.idx % 2):find('[13]') then -- właściciel już podniósł tę stronę
     local j = makeJack(job.idx)
-    j.come, j.slide, j.up, j.goal, j.h = true, 0, true, 0.05 + cfg.JACK_LIFT_M, 0.05 + cfg.JACK_LIFT_M
+    j.high = L.sideState(N.jobs[i], job.idx % 2) == '3'
+    j.come, j.slide, j.up, j.goal, j.h = true, 0, true, N.lift(j), N.lift(j)
     R.jacks[job.idx % 2] = j
   end
   enterStep(1)
@@ -3378,7 +4259,7 @@ function N.updateTasks()
   end
   -- właściciel auta: lista prac dla innych
   if R and not R.remote and cfg.HELP ~= 'OFF' then
-    local function side(s) return R.jacks[s] and R.jacks[s].up and '1' or N.sideBusy(s, true) and '2' or '0' end
+    local function side(s) return R.jacks[s] and R.jacks[s].up and (R.jacks[s].high and '3' or '1') or N.sideBusy(s, true) and '2' or '0' end
     local text = L.encodeJobs(R.groups, '|' .. side(0) .. side(1))
     local wait = now - (N.jobsAt or -9)
     if text ~= N.jobsMark and wait > 0.3 or wait > 2 then
@@ -3441,7 +4322,7 @@ end
 -- Czas całości i ile dokłada każda pozycja
 local function countTimes()
   local plan = M.plan
-  local function total() return L.estimate(L.buildSteps(D, F.cfg(), plan, hasPart, strip, my.compoundIndex), cfg) end
+  local function total() return L.estimate(L.buildSteps(D, F.cfg(), plan, hasPart, strip, my.compoundIndex), F.cfg()) end
   M.total = total()
   for _, r in ipairs(M.rows) do
     if r.fuel then r.time = plan.fuel > 0 and plan.fuel / cfg.FUEL_LPS + 2.5 or nil
@@ -3476,9 +4357,11 @@ local function openMenu()
   end
   if D.wing then yesNo(T('mWing'), function() return plan.wing end, function(v) plan.wing = v end, 'effWing') end
   if D.glass then yesNo(T('mGlass'), function() return plan.glass end, function(v) plan.glass = v end, 'effGlass') end
+  Q.rows(plan, row, yesNo)
   if plan.engine then yesNo(T('mEngine'), function() return plan.engine end, function(v) plan.engine = v end, 'effEngine') end
   for i = 0, 3 do
     if plan.arm[i] then yesNo(T('mArm', T('w' .. i)), function() return plan.arm[i] end, function(v) plan.arm[i] = v end, 'effArm') end
+    Q.wheelRows(plan, i, row, yesNo)
   end
   local function wheelValues(i)
     local v = { { false, T(i and D.lost[i] and 'noWheel' or 'oldT') } }
@@ -3487,7 +4370,7 @@ local function openMenu()
     return v
   end
   local function wheelRow(i)
-    row(T('mWheel', T('w' .. i)), wheelValues(i), function() return plan.wheel[i] or false end, function(v) plan.wheel[i] = v or nil end, flat[i] and 'effFlat' or risk[i] > 0 and 'effLoose' or nil)
+    row(T('mWheel', T('w' .. i)), wheelValues(i), function() return plan.wheel[i] or false end, function(v) plan.wheel[i] = v or nil end, (flat[i] or D.wheel[i].puncture) and 'effFlat' or risk[i] > 0 and 'effLoose' or nil)
   end
   for i = 0, 3 do if plan.arm[i] or plan.wheel[i] or flat[i] then wheelRow(i) end end
   row(T('allWheels'), wheelValues(nil), function()
@@ -3497,7 +4380,8 @@ local function openMenu()
   for i = 0, 3 do if not (plan.arm[i] or plan.wheel[i] or flat[i]) then wheelRow(i) end end
   local room = math.max(0, math.floor((my.maxFuel or 0) - my.fuel))
   if room > 0 then rows[#rows + 1] = { label = T('mFuel', math.floor(my.fuel)), fuel = room } end
-  M = { rows = rows, plan = plan, sel = 1, top = 1, release = true }
+  M = { rows = rows, plan = plan, sel = 1, top = 1, release = true, info = N.info }
+  N.info, N.reopen = nil, nil
   countTimes()
 end
 
@@ -3506,6 +4390,8 @@ local function rowText(r)
   if r.start then
     local p, n = M.plan, 0
     for i = 0, 3 do n = n + (p.arm[i] and 1 or 0) + (p.wheel[i] and 1 or 0) + (p.zone[i] and 1 or 0) end
+    for i = 0, 3 do for _, v in pairs(p.on[i]) do n = n + (v and 1 or 0) end end
+    for _, q in ipairs({ p.bay, p.under, p.small, p.toe or {}, { p.scan, p.look } }) do for _, v in pairs(q) do n = n + (v and 1 or 0) end end
     n = n + (p.wing and 1 or 0) + (p.glass and 1 or 0) + (p.engine and 1 or 0) + (p.fuel > 0 and 1 or 0)
     return n > 0 and T('jobs', n) .. ', ' .. T('about', L.fmtTime(M.total)) or T('nothing'), n > 0
   elseif r.fuel then
@@ -3598,16 +4484,467 @@ end
 -- 8. Śledzenie uszkodzeń i skutki na torze
 -------------------------------------------------------------------------------
 
+-- Awarie: skąd się biorą, co robią na torze i jak się je znajduje --------------------------------------
+
+function Q.field(car, name, def) -- starsze wersje CSP nie mają wszystkich pól
+  local ok, v = pcall(function() return car[name] end)
+  if ok and v ~= nil then return v end
+  return def
+end
+
+function Q.call(name, ...) -- funkcja gry, której może nie być albo którą serwer blokuje
+  local f = physics[name] or ac[name]
+  if not f or Q.no and Q.no[name] then return end
+  local ok, err = pcall(f, ...)
+  if not ok then Q.no = Q.no or {}; Q.no[name] = true; log(name .. ' failed: ' .. tostring(err)) end
+end
+
+function Q.can(id) -- administrator pozwala i to auto ma taką część
+  if not cfg.on[id] or L.FAULT[id].game then return false end
+  if id == 'turbo' then return Q.field(my, 'turboCount', 0) > 0 end
+  if id == 'drs' then return Q.field(my, 'drsPresent', false) == true end
+  if id == 'wipers' and my.isOpenWheeler then return false end
+  return not D.fault[id]
+end
+
+function Q.rnd() return math.random() end
+
+function Q.add(id, wheel)
+  local f = L.FAULT[id]
+  local sure = f.open or cfg.DIAGNOSTICS == 'EASY'
+  if wheel then
+    if D.wheel[wheel][id] then return end
+    D.wheel[wheel][id] = true
+    if sure then D.wknown[wheel][id] = true end
+  else
+    if D.fault[id] then return end
+    D.fault[id] = true
+    D.cond[id], D.seen[id] = nil, nil
+    if sure then D.known[id] = true end
+  end
+  dismissed = false
+  log('fault: ' .. id .. (wheel and ' ' .. wheel or ''))
+end
+
+local function spread(list) for _, x in ipairs(list) do if L.faultCount(D) < 7 then Q.add(x[1], x[2]) end end end
+
+-- Uderzenie trwa kilka klatek, więc oceniamy je dopiero, gdy uszkodzenie przestanie rosnąć
+function Q.crash()
+  for i = 0, 3 do
+    for key, v in pairs({ body = my.damage[i] - (i == 1 and D.wingKeeps or 0), susp = my.suspensionDamage[i] }) do
+      local base, min = Q.base[key], key == 'body' and 8 or 0.03
+      local g = Q.grew[key .. i]
+      if v < base[i] - min then base[i] = v end
+      if v > base[i] + min and (not g or v > g.v + min * 0.2) then Q.grew[key .. i] = { v = v, at = now }
+      elseif g and now - g.at > 0.4 then
+        Q.grew[key .. i] = nil
+        local rise = g.v - base[i]
+        base[i] = g.v
+        if cfg.byHits then
+          if key == 'body' then spread(L.hitFaults({ zone = i, hit = math.max(rise, g.v * 0.7) }, Q.can, cfg.FAULT_CHANCE, Q.rnd))
+          else
+            local was = L.badArm(D, cfg, i) and D.susp[i] - rise >= cfg.SUSP_MIN
+            spread(L.hitFaults({ wheel = i, bend = rise }, Q.can, cfg.FAULT_CHANCE, Q.rnd))
+            if D.wheel[i].rod and rise < 0.25 and not was then D.straight[i] = true end -- słabsze uderzenie: tylko drążek
+          end
+        end
+        if key == 'body' and not cfg.on.bumper then Q.call('setCarBodyDamage', 0, vec4(0, D.wingKeeps, 0, 0)) end
+        if key == 'susp' and not cfg.on.arm then Q.call('setSuspensionDamage', 0, i, 0) end
+      end
+    end
+  end
+  if (Q.worn or 0) > 60 then
+    if cfg.byHits then spread(L.hitFaults({ engine = Q.worn }, Q.can, cfg.FAULT_CHANCE, Q.rnd)) end
+    Q.worn = 0
+  end
+end
+
+function Q.random(dt) -- awarie losowe: tylko podczas jazdy
+  if not cfg.byLuck or my.speedKmh < 40 or my.isInPitlane or L.faultCount(D) >= 3 then return end
+  Q.luck = (Q.luck or 0) + dt
+  if Q.luck < 2 then return end
+  if Q.rnd() < Q.luck / (math.max(1, cfg.FAULT_MINUTES) * 60) then
+    local list = {}
+    for _, f in ipairs(L.FAULTS) do if Q.can(f.id) then list[#list + 1] = f end end
+    if #list > 0 then
+      local f = list[math.min(#list, 1 + math.floor(Q.rnd() * #list))]
+      Q.add(f.id, f.at == 'wheel' and math.min(3, math.floor(Q.rnd() * 4)) or nil)
+    end
+  end
+  Q.luck = 0
+end
+
+-- Nazwy znanych usterek i objawy nieznanych
+function Q.list(t, onlySigns)
+  local said = {}
+  local function one(id, known, wheel)
+    local text = known and not onlySigns and partName(id) .. (wheel and ' (' .. T('w' .. wheel) .. ')' or '') or T('q_' .. L.FAULT[id].sign)
+    if not said[text] then said[text] = true; t[#t + 1] = text end
+  end
+  for _, f in ipairs(L.FAULTS) do if D.fault[f.id] then one(f.id, D.known[f.id]) end end
+  for i = 0, 3 do for _, f in ipairs(L.FAULTS) do if D.wheel[i][f.id] then one(f.id, D.wknown[i][f.id], i) end end end
+  return t
+end
+
+-- Stan części w procentach: zepsuta 3-20%, dobra 60-97%
+function Q.cond(key, bad)
+  if not D.cond[key] then D.cond[key] = bad and 3 + math.floor(Q.rnd() * 17) or 60 + math.floor(Q.rnd() * 37) end
+  return D.cond[key]
+end
+
+function Q.show(st) -- stara część w ręku: widać, ile z niej zostało
+  local id = st.part or st.id:find('^rod') and 'rod' or 'brake'
+  local bad, key = D.fault[id], id
+  if not st.part then bad, key = D.wheel[st.idx][id], id .. st.idx end
+  local v = Q.cond(key, bad)
+  say(T('cond', partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big), v), 4, v < 30 and RED or GREEN)
+end
+
+function Q.fixed(st)
+  local id = st.fix
+  if id == 'look' then return end
+  if id == 'check' then
+    local bad = D.fault[st.part] or false
+    D.seen[st.part] = Q.cond(st.part, bad)
+    if bad then D.known[st.part] = true end
+    R.again = true
+    say(T('cond', partName(st.part):gsub('^[%l\196\197\195][\128-\191]?', L.big), D.seen[st.part]), 4, bad and RED or GREEN)
+    return
+  end
+  if id == 'oil' then D.oil = 1; return end
+  if st.at == 'wheel' then
+    local i = st.idx
+    D.wheel[i][id], D.wknown[i][id], D.cond[id .. i] = nil, nil, 100
+    if id == 'rod' and D.straight[i] then D.susp[i], D.straight[i], R.fix.susp[i] = 0, nil, true end
+    return
+  end
+  if id == 'sump' and D.fault.sump then R.sealed = true end
+  if id == 'radiator' then D.heat = 0 end
+  if id == 'alternator' then D.volts = 1 end
+  if id == 'lights' or id == 'alternator' then Q.lightsBack = Q.dark; Q.dark = nil end
+  if id == 'wipers' then Q.wipersOff = nil end
+  if id == 'drs' then Q.call('allowCarDRS', 0, true) end
+  D.fault[id], D.known[id], D.cond[id], D.seen[id] = nil, nil, 100, 100
+end
+
+function Q.scan() -- komputer pokazuje układ, nie część
+  local t = {}
+  D.sys = {}
+  for id in pairs(D.fault) do local y = L.FAULT[id].sys; if y and not D.sys[y] then D.sys[y] = true; t[#t + 1] = T('y_' .. y) end end
+  for y in pairs(D.sys) do -- w układzie jest tylko jedna część: od razu wiadomo
+    local only, n = nil, 0
+    for _, f in ipairs(L.FAULTS) do if f.sys == y and (D.fault[f.id] or Q.can(f.id)) then only, n = f.id, n + 1 end end
+    if n == 1 and D.fault[only] then D.known[only] = true end
+  end
+  R.again = true
+  say(#t > 0 and T('scanDone', table.concat(t, ', ')) or T('scanNone'), 6, #t > 0 and YELLOW or GREEN)
+end
+
+function Q.looked(n) -- oględziny koła numer n (dookoła auta)
+  local i, t = ({ 0, 1, 3, 2 })[n], {}
+  for _, f in ipairs(L.FAULTS) do if D.wheel[i][f.id] then D.wknown[i][f.id] = true; t[#t + 1] = partName(f.id) end end
+  R.again = true
+  local name = T('w' .. i):gsub('^[%l\196\197\195][\128-\191]?', L.big)
+  say(#t > 0 and T('lookBad', name, table.concat(t, ', ')) or T('lookOk', name), 3, #t > 0 and RED or GREEN)
+end
+
+function Q.after(r) -- koniec naprawy: czy objaw zniknął
+  local left = {}
+  for id in pairs(D.fault) do if not D.known[id] then left[1] = id end end
+  if r.again then N.reopen = now + 0.6; dismissed = false
+  elseif left[1] then
+    for _, st in ipairs(r.steps) do if st.fix and st.at == 'engine' and st.fix ~= 'oil' then r.still = true end end
+  end
+end
+
+-- Zbieżność ------------------------------------------------------------------------------------------
+
+function Q.tol() return L.level.stop and 0.8 or L.level.blind and 0.3 or L.level.pick and 0.4 or 0.6 end
+function Q.toeStart(st)
+  local v = D.toe[st.idx]
+  if math.abs(v) < 1 then v = (Q.rnd() < 0.5 and -1 or 1) * (3 + Q.rnd() * 3.5) end -- nowy drążek jest skręcony na oko
+  R.toe = v
+end
+
+function Q.title(st)
+  local id = st.id
+  if cw.isOpenWheeler and (id == 'hoodUp' or id == 'hoodDown') then return T(id .. 'O') end
+  if not st.part or id == 'oil' or id == 'bayFill' then return T(id) end
+  local name = partName(st.part)
+  if id == 'underOff' or id == 'underOut' or id == 'underIn' or id == 'underOn' then id = 'bay' .. id:sub(6) end
+  if st.old and id == 'bayIn' then id = 'bayInOld' end
+  if st.part == 'filter' and (id == 'bayOff' or id == 'bayOn') then id = id == 'bayOff' and 'bayClip' or 'bayClipOn' end
+  return T(id, name)
+end
+
+-- Lista prac: wiersze awarii ---------------------------------------------------------------------------
+
+function Q.rows(plan, row, yesNo)
+  if plan.scan then row(T('mScan'), { { true, T('doIt') }, { false, T('leave') } }, function() return plan.scan end, function(v) plan.scan = v end, 'effMotorPart') end
+  if plan.look then row(T('mLook'), { { true, T('lookIt') }, { false, T('leave') } }, function() return plan.look end, function(v) plan.look = v end, 'effWheelPart') end
+  local blind = false
+  for id in pairs(D.fault) do if not D.known[id] and L.FAULT[id].at == 'engine' then blind = true end end
+  for _, id in ipairs(L.BAY) do
+    local f = L.FAULT[id]
+    if f and not f.game and id ~= 'exhaust' then
+      -- trudna diagnostyka: przy objawie można ruszyć każdą część, komputer zawęża do układu
+      local guess = blind and not f.open and (D.fault[id] or Q.can(id)) and (cfg.DIAGNOSTICS == 'HARD' or cfg.DIAGNOSTICS == 'TOOL' and D.sys[f.sys])
+      if D.known[id] or guess then
+        local label = partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big)
+        if D.seen[id] then label = T('mPart', label, D.seen[id]) end
+        local v = { { 'new', T('fixIt') }, { false, T('leave') } }
+        if not D.known[id] and not D.seen[id] then table.insert(v, 2, { 'check', T('check') }) end
+        row(label, v, function() return plan.bay[id] or false end, function(x) plan.bay[id] = x or nil end, id == 'radiator' and 'effRadiator' or 'effMotorPart')
+      end
+    end
+  end
+  if D.oil < 0.98 or D.fault.sump then row(T('mOil'), { { 'new', T('pour') }, { false, T('leave') } }, function() return plan.bay.oil or false end, function(x) plan.bay.oil = x or nil end, 'effMotorPart') end
+  for _, id in ipairs(L.UNDER) do
+    if D.fault[id] then yesNo(partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big), function() return plan.under[id] or false end, function(v) plan.under[id] = v or nil end, id == 'sump' and 'effSump' or id == 'exhaust' and 'effExhaust' or 'effGearbox') end
+  end
+  for _, id in ipairs(L.SMALL) do
+    if D.fault[id] then yesNo(partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big), function() return plan.small[id] or false end, function(v) plan.small[id] = v or nil end, 'effSmall') end
+  end
+end
+
+function Q.wheelRows(plan, i, row, yesNo)
+  for _, id in ipairs(L.WHEELS) do
+    if D.wheel[i][id] and D.wknown[i][id] then
+      yesNo(partName(id):gsub('^[%l\196\197\195][\128-\191]?', L.big) .. ': ' .. T('w' .. i), function() return plan.on[i][id] or false end, function(v) plan.on[i][id] = v or nil end, id == 'rod' and 'effArm' or 'effWheelPart')
+    end
+  end
+  if D.toe[i] ~= 0 and not plan.on[i].rod then
+    plan.toe = plan.toe or {}
+    plan.toe[i] = true
+    row(T('mToe', T('w' .. i)), { { true, T('set') }, { false, T('leave') } }, function() return plan.toe[i] or false end, function(v) plan.toe[i] = v or nil end, 'effArm')
+  end
+end
+
+-- Skutki na torze ---------------------------------------------------------------------------------------
+
+function Q.flags() -- co widzą i słyszą inni: 1 = głośny wydech, 2 = cieknie olej
+  return (D.fault.exhaust and 1 or 0) + (D.fault.sump and D.oil > 0.02 and 2 or 0)
+end
+
+function Q.cut(secs) Q.call('forceUserThrottleFor', secs, 0) end
+
+function Q.weaken(share) -- strata mocy: 0-0.8
+  share = cfg.EFFECTS ~= 0 and math.min(0.8, share) or 0
+  if math.abs(share - (Q.weak or 0)) > 0.01 or share == 0 and (Q.weak or 0) ~= 0 then Q.weak = share; Q.call('setCarRestrictor', 0, share * 400) end
+end
+
+function Q.drive(dt, steal) -- zwraca, o ile przesunąć kierownicę
+  if cfg.EFFECTS == 0 then Q.weaken(0); return 0 end
+  local f, loss, offset = D.fault, 0, 0
+  local gas, speed = my.gas or 0, my.speedKmh
+  local moving = math.min(1, speed / 60)
+  if f.coil then loss = loss + 0.16 end
+  if f.plugs then loss = loss + 0.08 end
+  if (f.coil or f.plugs) and gas > 0.15 then -- przerywa: krótkie zaniki gazu w nierównych odstępach
+    if now > (Q.nextCut or 0) then
+      local hard = f.coil and 1 or 0.5
+      Q.cut(0.05 + 0.09 * Q.rnd() * (0.5 + hard))
+      Q.nextCut = now + (f.coil and 0.22 or 0.5) + Q.rnd() * (f.coil and 0.7 or 1.3)
+    end
+  end
+  if f.filter then loss = loss + 0.09 end
+  if f.turbo then loss = loss + 0.3 end
+  if f.exhaust then loss = loss + 0.06 end
+  if f.pump then -- na pełnym gazie brakuje paliwa
+    Q.full = gas > 0.85 and (Q.full or 0) + dt or 0
+    if Q.full > 1.3 then Q.cut(0.3); Q.full = 0.7 end
+  end
+  if D.heat > 15 then loss = loss + 0.35 * math.min(1, (D.heat - 15) / 30) end
+  if D.oil < 0.3 then loss = loss + 0.3 * (1 - D.oil / 0.3) end
+  if f.alternator and D.volts < 0.25 and gas > 0.15 and now > (Q.nextVolt or 0) then Q.cut(0.12); Q.nextVolt = now + 0.4 + Q.rnd() end
+  Q.weaken(loss)
+  local gear = Q.field(my, 'gear', 0)
+  if f.gearbox and gear ~= Q.gear and speed > 15 and Q.rnd() < 0.3 then Q.call('lockUserGearboxFor', 0.8 + Q.rnd()) end -- bieg się zakleszczył
+  Q.gear = gear
+  for i = 0, 3 do
+    local w, side = D.wheel[i], i % 2 == 0 and -1 or 1
+    if w.rod then offset = offset + side * (i < 2 and 0.03 or 0.015) * moving
+    elseif D.toe[i] ~= 0 then offset = offset + D.toe[i] / 6 * side * (i < 2 and 0.018 or 0.009) * moving end
+    if w.brake and (my.brake or 0) > 0.08 then offset = offset - side * 0.03 * my.brake * moving; steal[i] = steal[i] + 0.2 * my.brake end
+    if w.bearing then steal[i] = steal[i] + 0.07; offset = offset + math.sin(now * 23) * 0.0025 * math.min(1, speed / 120) end
+    if w.puncture then
+      if not my.isInPitlane then D.flat[i] = (D.flat[i] or 0) + dt * math.min(1, speed / 80) end
+      steal[i] = steal[i] + 0.45 * math.min(1, (D.flat[i] or 0) / 240)
+      offset = offset + side * 0.015 * math.min(1, (D.flat[i] or 0) / 240) * moving
+      if (D.flat[i] or 0) > 260 and not my.wheels[i].isBlown then physics.blowTyres(0, i) end
+    end
+    if Q.film[i] > 0 and cfg.OIL_SLIP > 0 then steal[i] = steal[i] + cfg.OIL_SLIP / 100 * Q.film[i] end
+  end
+  return offset
+end
+
+function Q.wear(points) -- niszczy silnik, ale zostawia go na tyle całego, żeby dojechać do boksu
+  local life = math.max(150, D.engine - points)
+  if life < D.engine and cfg.EFFECTS ~= 0 then
+    D.engine = life
+    Q.wearAt = Q.wearAt or now
+    if now - Q.wearAt > 1 then Q.wearAt = now; physics.setCarEngineLife(0, D.engine) end
+  end
+end
+
+function Q.update(dt)
+  local f, gas = D.fault, my.gas or 0
+  local running = (Q.field(my, 'rpm', 0)) > 300
+  if not R then
+    Q.random(dt)
+    if f.sump and running and D.oil > 0 then
+      D.oil = math.max(0, D.oil - dt / (math.max(0.5, cfg.OIL_EMPTY_MIN) * 60) * (my.speedKmh > 5 and 1 or 0.4))
+      if D.oil < 0.12 and not Q.dryTold then Q.dryTold = true; say(T('oilOut'), 6, RED) end
+    end
+    if D.oil < 0.12 and running then Q.wear(dt * 5) end
+    if f.radiator then D.heat = math.max(0, math.min(60, D.heat + dt * (running and (0.12 + 0.3 * gas) or -0.4)))
+    elseif D.heat > 0 then D.heat = math.max(0, D.heat - dt * 0.8) end
+    if D.heat > 30 and running then
+      Q.wear(dt * 4)
+      if not Q.hotTold then Q.hotTold = true; say(T('hotNow'), 6, RED) end
+    end
+    if f.alternator and running then D.volts = math.max(0, D.volts - dt / 420) end
+    -- światła, wycieraczki, DRS
+    if (f.lights or f.alternator and D.volts < 0.35) and now > (Q.lampAt or 0) then
+      Q.lampAt = now + 0.5
+      if Q.field(my, 'headlightsActive', false) then Q.dark = true; Q.call('setHeadlights', false) end
+    end
+    if f.wipers and now > (Q.wipeAt or 0) then Q.wipeAt = now + 0.5; if Q.field(my, 'wiperMode', 0) ~= 0 then Q.call('setWiperMode', 0) end end
+    if f.drs and now > (Q.drsAt or 0) then Q.drsAt = now + 2; Q.call('allowCarDRS', 0, false) end
+    if Q.lightsBack then Q.lightsBack = nil; Q.call('setHeadlights', true) end
+  end
+  -- głośny wydech i huczące łożysko
+  local function roar(key, car, on)
+    if not on or not car then S.loop(key, nil); return end
+    local rpm = Q.field(car, 'rpm', 1000)
+    local k = math.max(0.1, math.min(1, rpm / math.max(3000, Q.field(car, 'rpmLimiter', 7000))))
+    S.loop(key, rpm > 200 and 'exhaust' or nil, car.position, (0.7 + 1.3 * (car.gas or 0.5)) * (0.5 + k), 260, 0.55 + 1.15 * k)
+  end
+  roar('exh0', my, f.exhaust and not R)
+  for i, p in pairs(N.peers) do local c = ac.getCar(i); roar('exh' .. i, c, L.bit(p.flags or 0, 1) and p.state ~= 1 and c) end
+  for k in pairs(S.loops) do local i = tonumber(k:match('^exh(%d+)$')); if i and i > 0 and not N.peers[i] then S.loop(k, nil) end end
+  local hum
+  for i = 0, 3 do if D.wheel[i].bearing then hum = i end end
+  local v = my.speedKmh
+  S.loop('hum', hum and v > 15 and not R and 'hum' or nil, hum and my.wheels[hum].position or my.position, 0.2 + 0.8 * math.min(1, v / 160), 60, 0.5 + v / 160)
+  Q.oil(dt)
+end
+
+-- Olej na torze: każdy gracz sam rysuje plamy za autem, które zgłasza wyciek ------------------------------
+
+Q.CELL = 4
+function Q.key(x, z) return math.floor(x / Q.CELL) * 65536 + math.floor(z / Q.CELL) end
+
+function Q.drip(i, car)
+  local w = car.wheels[0]
+  local p = car.position
+  local last = Q.last[i]
+  if last and last.p:distance(p) < 2.2 and not (car.speedKmh and car.speedKmh < 3 and now - last.t > 8 and last.n < 3) then return end
+  Q.last[i] = { p = vec3(p.x, p.y, p.z), t = now, n = last and last.p:distance(p) < 2.2 and last.n + 1 or 0 }
+  local seed = math.abs(math.sin(p.x * 12.9898 + p.z * 78.233) * 43758.5453) % 1
+  local y = w.position.y - (Q.field(w, 'tyreRadius', 0) > 0.1 and w.tyreRadius or 0.32)
+  local s = { x = p.x + (seed - 0.5) * 0.5, y = y, z = p.z, r = 0.45 + 0.35 * seed, t = now, owner = i }
+  Q.spots[#Q.spots + 1] = s
+  local key = Q.key(s.x, s.z)
+  Q.grid[key] = Q.grid[key] or {}
+  table.insert(Q.grid[key], s)
+  -- malowanie partiami, żeby stare dało się zmazać
+  local c = Q.chunks[#Q.chunks]
+  if not c or c.n >= 120 or now - c.t > 40 then
+    c = { n = 0, t = now }
+    if ac.TrackPaint then local ok, e = pcall(function() c.paint = ac.TrackPaint(); c.paint.bulgeFactor = 0; c.paint.ageFactor = 0.1 end); if not ok then log('oil paint failed: ' .. tostring(e)) end end
+    Q.chunks[#Q.chunks + 1] = c
+  end
+  c.n, c.last = c.n + 1, now
+  if c.paint then
+    local ok, e = pcall(function()
+      local dark = rgbm(0.012, 0.011, 0.01, 0.9)
+      c.paint:circle(vec3(s.x, y, s.z), s.r, false, dark, 16)
+      for k = 1, 3 do
+        local a = seed * 20 + k * 2.1
+        c.paint:circle(vec3(s.x + math.cos(a) * (s.r + 0.25), y, s.z + math.sin(a) * (s.r + 0.5 * k)), 0.07 + 0.05 * k * seed, false, dark, 10)
+      end
+    end)
+    if not ok then c.paint = nil; log('oil paint failed: ' .. tostring(e)) end
+  end
+end
+
+function Q.oil(dt)
+  if Q.flags() >= 2 and (Q.field(my, 'rpm', 0)) > 300 then Q.drip(0, my) end
+  for i, p in pairs(N.peers) do
+    local c = L.bit(p.flags or 0, 2) and ac.getCar(i)
+    if c and c.isConnected then Q.drip(i, c) end
+  end
+  if #Q.spots == 0 then return end
+  local life = math.max(0.5, cfg.OIL_MINUTES) * 60
+  while Q.spots[1] and (now - Q.spots[1].t > life or #Q.spots > 4000) do
+    local s = table.remove(Q.spots, 1)
+    local cell = Q.grid[Q.key(s.x, s.z)]
+    for k, x in ipairs(cell or {}) do if x == s then table.remove(cell, k); break end end
+    if cell and #cell == 0 then Q.grid[Q.key(s.x, s.z)] = nil end
+  end
+  while Q.chunks[1] and now - (Q.chunks[1].last or 0) > life do
+    local c = table.remove(Q.chunks, 1)
+    if c.paint then pcall(function() c.paint:release() end) end
+  end
+  -- moje koła na plamie
+  local touch
+  for i = 0, 3 do
+    local q = my.wheels[i].position
+    local best = 0
+    if not my.isInPitlane then
+      for dx = -1, 1 do for dz = -1, 1 do
+        for _, s in ipairs(Q.grid[Q.key(q.x + dx * Q.CELL, q.z + dz * Q.CELL)] or {}) do
+          if (s.owner ~= 0 or now - s.t > 6) and (s.x - q.x) ^ 2 + (s.z - q.z) ^ 2 < (s.r + 0.2) ^ 2 and math.abs(s.y - q.y) < 2 then best = math.max(best, 1 - 0.6 * (now - s.t) / life) end
+        end
+      end end
+    end
+    Q.film[i] = math.max(best, Q.film[i] - dt / 1.6) -- olej zostaje chwilę na oponie
+    if best > 0 then touch = true end
+  end
+  if touch and cfg.OIL_SLIP > 0 and now > (Q.slipTold or 0) and my.speedKmh > 30 then Q.slipTold = now + 25; say(T('oilSlip'), 2.5, RED) end
+  if cfg.OIL_WARNING ~= 0 and now > (Q.lookAt or 0) and my.speedKmh > 40 and not my.isInPitlane then
+    Q.lookAt = now + 0.5
+    if now > (Q.warned or 0) then
+      local look = my.bodyTransform:transformVector(vec3(0, 0, 1))
+      for k = #Q.spots, 1, -1 do
+        local s = Q.spots[k]
+        local dx, dz = s.x - my.position.x, s.z - my.position.z
+        local far = math.sqrt(dx * dx + dz * dz)
+        if s.owner ~= 0 and far < 160 and far > 5 and (dx * look.x + dz * look.z) / far > 0.8 then
+          Q.warned = now + 45
+          say(T('oilAhead', ac.getDriverName(s.owner) or '?'), 5, YELLOW)
+          break
+        end
+      end
+    end
+  end
+end
+
+function Q.reset()
+  for i = 0, 3 do Q.base.body[i], Q.base.susp[i], Q.film[i] = my.damage[i] or 0, my.suspensionDamage[i] or 0, 0 end
+  Q.grew, Q.worn, Q.dryTold, Q.hotTold, N.reopen = {}, 0, nil, nil, nil
+  Q.weaken(0)
+  if Q.drsAt then Q.drsAt = nil; Q.call('allowCarDRS', 0, true) end
+end
+
+function Q.release()
+  Q.weaken(0)
+  for _, c in ipairs(Q.chunks) do if c.paint then pcall(function() c.paint:release() end) end end
+  Q.chunks, Q.spots, Q.grid = {}, {}, {}
+end
+
 local function damageList(withLoose)
   local n, t = L.needs(D, cfg, nil), {}
   for i = 0, 3 do
     if D.lost[i] then t[#t + 1] = T('wheel') .. ' (' .. T('w' .. i) .. ')' end
-    if D.susp[i] >= cfg.SUSP_MIN then t[#t + 1] = T('arm') .. ' (' .. T('w' .. i) .. ')' end
+    if L.badArm(D, cfg, i) then t[#t + 1] = T('arm') .. ' (' .. T('w' .. i) .. ')' end
   end
   for _, z in ipairs(n.zones) do t[#t + 1] = T('z' .. z) end
   if D.wing then t[#t + 1] = T('wing') end
   if D.glass then t[#t + 1] = T('glass') end
   if n.engine then t[#t + 1] = T('zengine') end
+  Q.list(t)
   for i = 0, 3 do if withLoose and risk[i] > 0 then t[#t + 1] = T('looseWheel') .. ' (' .. T('w' .. i) .. ')' end end
   return table.concat(t, ', '), #t
 end
@@ -3616,16 +4953,19 @@ local knownCount, crashAt = 0, nil
 local function trackDamage()
   if now < graceUntil or R then return end -- w trakcie naprawy gra ma jeszcze stare uszkodzenia
   local reapply = false
+  Q.crash()
   for i = 0, 3 do
     local b, s = my.damage[i], my.suspensionDamage[i]
+    if not cfg.on.bumper then b = 0 end
+    if not cfg.on.arm then s = 0 end
     if i == 1 then b = b - D.wingKeeps end
     if b > D.body[i] then D.body[i] = b elseif b < D.body[i] - 1 then reapply = true end
     if s > D.susp[i] then D.susp[i] = s end
   end
-  if D.body[1] >= cfg.WING_MIN and not D.wing and not D.noWing and not (my.speedKmh > 5) then
+  if cfg.on.wing and D.body[1] >= cfg.WING_MIN and not D.wing and not D.noWing and not (my.speedKmh > 5) then
     if hasPart('wing') then D.wing = true else D.noWing = true end -- szukanie części tylko na postoju
   end
-  if my.engineLifeLeft < D.engine then D.engine = my.engineLifeLeft end
+  if my.engineLifeLeft < D.engine then Q.worn = (Q.worn or 0) + D.engine - my.engineLifeLeft; D.engine = my.engineLifeLeft end
   if reapply then
     if cfg.BLOCK_AUTO_REPAIR ~= 0 then
       if now - lastReapply > 1 then lastReapply = now; writeBody() end
@@ -3672,10 +5012,11 @@ local function driveEffects(dt)
       end
     end
   end
+  offset = offset + Q.drive(dt, steal)
   for i = 0, 3 do
     if D.lost[i] then steal[i] = 0.85
     elseif i > 1 and D.wing and cfg.EFFECTS ~= 0 then steal[i] = steal[i] + 0.15 * math.min(1, (my.speedKmh / 200) ^ 2) end -- krzywy spojler
-    setGrip(i, steal[i])
+    setGrip(i, math.min(0.95, steal[i]))
   end
   if offset ~= 0 or steering then
     physics.offsetUserSteering(offset, false)
@@ -3694,6 +5035,7 @@ local function clearAll()
   if D.glass then showCrack(false) end
   M, glass.fixed = nil, nil
   D = L.newDamage()
+  Q.reset()
   knownCount, crashAt, dismissed = 0, nil, false
   graceUntil = now + 2
 end
@@ -3736,16 +5078,22 @@ local function currentPrompt()
   local t = R.targets[R.sel]
   local kind = t.tape and 'hold' or R.step.kind
   if R.needRelease and I.act and kind ~= 'pump' and kind ~= 'wait' then return T('letGo'), WHITE end
-  if kind == 'pump' and t.count == cfg.JACK_PUMPS then return T('jackUp') .. '...', GREEN end
+  if kind == 'pump' and t.count == N.pumps(R.step) then return T('jackUp') .. '...', GREEN end
   if kind == 'wait' then
     local m = R.mates[R.step.watch]
     return m and T('wait', m.name, N.jobName(R.groups[R.step.watch])) or '...', WHITE
   end
   if kind == 'fuel' then return T('fuelHold'), WHITE end
+  if kind == 'oil' then return T('oilHold'), WHITE end
+  if kind == 'toe' then return T('toeHold', T('toe' .. R.sel)), R.sel == 3 and math.abs(R.toe) <= Q.tol() and GREEN or WHITE end
+  if R.step.glue and kind == 'torque' and not t.done then
+    if R.started and t.nm and t.nm >= L.NM_OK then return T('glueLet'), t.nm <= L.NM_OVER and GREEN or RED end
+    return T('glue'), WHITE
+  end
   if t.done then return T('pickNext'), YELLOW end
   if kind == 'torque' and L.level.blind then
-    if R.started and t.nm then return string.format('%d Nm', math.floor(t.nm + 0.5)), WHITE end
-    return T('torqueBlind', L.NM_OK, L.NM_OVER), WHITE
+    if R.started and t.nm then return string.format('%d Nm', L.nm(t.nm)), WHITE end
+    return T('torqueBlind', L.nm(L.NM_OK), L.nm(L.NM_OVER)), WHITE
   end
   if kind == 'torque' and not R.started and not L.level.blind and N.besideNut(R.sel) then return T('besideNut'), YELLOW end
   if kind == 'torque' and R.started and t.nm and t.nm >= L.NM_OK then
@@ -3787,6 +5135,7 @@ local function drawMenu(o, k)
   end
   local cur = M.rows[M.sel]
   if cur.effect and cur.values and not cur.get() then put(T(cur.effect), 18, 28, ROW_Y + MENU_ROWS * ROW_H + 6, YELLOW, k, o) end
+  if M.info and not (cur.effect and cur.values and not cur.get()) then put(M.info[1], math.min(18, 18 * 700 / math.max(1, ui.measureDWriteText(M.info[1], 18 * k).x / k)), 28, ROW_Y + MENU_ROWS * ROW_H + 6, M.info[2], k, o) end
   local hint = dev == 'vr' and 'menuVR' or dev == 'mouse' and 'menuMouse' or dev == 'wheel' and 'menuWheel' or 'menuKeys'
   if M.help then hint = dev == 'vr' and 'menuTakeVR' or 'menuTake' end
   local text = T(hint)
@@ -3798,8 +5147,9 @@ local function drawPanel(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k)
   if not R and N.work then
     local p, c = N.peers[N.work], ac.getDriverName(N.work) or '?'
-    local where = (p.step <= 2 or p.step == 12) and ' (' .. T('s' .. p.idx % 2) .. ')' or p.step <= 12 and ' (' .. T('w' .. p.idx) .. ')' or p.step <= 17 and ' (' .. T('z' .. p.idx) .. ')' or ''
-    local head = T('helpHead', c, T(L.jobText(p.step))) .. where
+    local at = L.stepAt(L.STEPS[p.step] or '')
+    local where = (p.step <= 2 or p.step == 12) and ' (' .. T('s' .. p.idx % 2) .. ')' or (at == 'wheel' or at == 'toe') and ' (' .. T('w' .. p.idx) .. ')' or at == 'zone' and ' (' .. T('z' .. p.idx) .. ')' or ''
+    local head = T('helpHead', c, N.jobWords(p)) .. where
     put(head, fit(head, '', 22, k), 24, 20, GREY, k, o)
     local pick = #N.freeJobs(N.work) > 0
     local text = T(pick and 'helpPick' or N.working and 'helpWork' or 'helpAct')
@@ -3825,8 +5175,8 @@ local function drawPanel(o, k)
   local st, t = R.step, R.targets[R.sel]
   local done, total = 0, 0
   for _, x in ipairs(R.targets) do if not x.tape then total = total + 1; if x.done then done = done + 1 end end end
-  local where = st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T(st.id:find('^jack') and 's' .. st.idx % 2 or (st.at == 'wheel' and 'w' or 'z') .. st.idx)
-  local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or T(st.id)) .. where .. (total > 1 and string.format('  %d/%d', done, total) or '')
+  local where = st.at == 'under' and ' · ' .. T('under') or st.at == 'look' and ' · ' .. T('w' .. ({ 0, 1, 3, 2 })[R.sel]) or st.at == 'toe' and ' · ' .. T('w' .. st.idx) or st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T(st.id:find('^jack') and 's' .. st.idx % 2 or (st.at == 'wheel' and 'w' or 'z') .. st.idx)
+  local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or Q.title(st)) .. where .. (total > 1 and st.kind ~= 'toe' and string.format('  %d/%d', done, total) or '')
   if st.id == 'fuel' then head = head .. string.format('  %.1f / %d L', R.added, st.litres) end
   put(head, math.min(24, 24 * 560 / ui.measureDWriteText(head, 24 * k).x * k), 24, 16, WHITE, k, o)
   local mate
@@ -3847,18 +5197,27 @@ local function drawPanel(o, k)
 
   local w = PW - 48
   bar(24, 112, w, 14, rgbm(1, 1, 1, 0.15), k, o)
-  if st.kind == 'torque' and not t.tape then
-    if not L.level.blind then bar(24 + w * L.NM_OK / L.NM_MAX, 112, w * (L.NM_OVER - L.NM_OK) / L.NM_MAX, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o) end
+  if st.kind == 'toe' then -- skala od -8 do 8 mm
+    local tol = Q.tol()
+    if not L.level.blind then bar(24 + w * (0.5 - tol / 16), 112, w * tol / 8, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o) end
+    bar(24 + w * math.max(0, math.min(1, 0.5 + R.toe / 16)) - 3, 108, 6, 22, WHITE, k, o)
+    put(T('toeNow', R.toe), 20, 24, 134, WHITE, k, o)
+  elseif st.kind == 'oil' then -- bagnet
+    bar(24 + w * 0.55, 108, 3, 22, YELLOW, k, o); bar(24 + w - 3, 108, 3, 22, GREEN, k, o)
+    bar(24, 112, w * math.min(1, R.oil or (R.remote and 0.3 or D.oil)), 14, rgbm(0.8, 0.55, 0.15, 1), k, o)
+    put(T('oilMin'), 16, 24 + w * 0.55 + 8, 132, GREY, k, o); put(T('oilMax'), 16, 24 + w - 40, 132, GREY, k, o)
+  elseif st.kind == 'torque' and not t.tape then
+    if not L.level.blind or st.glue then bar(24 + w * L.NM_OK / L.NM_MAX, 112, w * (L.NM_OVER - L.NM_OK) / L.NM_MAX, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o) end
     bar(24, 116, w * math.min(1, t.prog), 6, WHITE, k, o)
   else bar(24, 112, w * math.min(1, t.prog), 14, GREEN, k, o) end
 
-  if note and now < note.till then put(note.text, 20, 24, 134, note.color, k, o)
+  if note and now < note.till and st.kind ~= 'toe' and st.kind ~= 'oil' then put(note.text, math.min(20, 20 * (PW - 48) / math.max(1, ui.measureDWriteText(note.text, 20 * k).x / k)), 24, 134, note.color, k, o)
   elseif st.tape then putKey(T('tapeHint'), dev == 'vr' and T('tape') or keyName('tape'), 18, 24, 136, GREY, k, o) end
 
   local x = 24
   if dev == 'vr' then x = put(T('moveVR'), 18, x, 166, GREY, k, o) + x
   elseif dev == 'mouse' then x = put(T('moveMouse'), 18, x, 166, GREY, k, o) + x
-  elseif total > 1 or st.tape then x = putKey(T('move'), keyName('move'), 18, x, 166, GREY, k, o) end
+  elseif total > 1 or st.tape then x = putKey(T(st.kind == 'toe' and 'moveToe' or 'move'), keyName('move'), 18, x, 166, GREY, k, o) end
   if dev ~= 'vr' then putKey(T('quit'), keyName('quit'), 18, x + 24, 166, GREY, k, o) end
 end
 
@@ -3911,7 +5270,7 @@ function N.updateLabels()
             ui.dwriteDrawText(text, size, vec2(320 - w / 2, y), color)
           end
           line(ac.getDriverName(i) or '', 34, 8, WHITE)
-          line(T(L.jobText(p.step)) .. '   ' .. L.fmtTime(p.secs + now - p.time), 34, 56, YELLOW)
+          line(N.jobWords(p) .. '   ' .. L.fmtTime(p.secs + now - p.time), 34, 56, YELLOW)
           ui.drawRectFilled(vec2(20, 108), vec2(20 + 600 * p.at / math.max(1, p.total), 118), GREEN, 4)
         end) end)
         l.canvas:mipsUpdate()
@@ -3975,11 +5334,13 @@ function script.update(dt)
 
   trackGlass()
   -- mechanicy gry nie tankują za kierowcę
+  Q.update(dt)
+  -- mechanicy gry
   if cfg.MANUAL_PIT ~= 0 and yes(my.isRefueling) and lastFuel and my.fuel > lastFuel + 0.05 then physics.setCarFuel(0, lastFuel)
   else lastFuel = my.fuel end
 
   S.update()
-  N.update()
+  N.update(dt)
   N.work = not (canOpen() and not dismissed and L.needs(D, cfg, blownNow(), risk).any) and N.findWork() or nil
   if not N.work then N.working = false end
 
@@ -4003,6 +5364,7 @@ function script.update(dt)
     if N.working and now - (N.helpAt or 0) > 0.4 then N.helpAt = now; N.sendHelp({ to = ac.getCar(N.work).sessionID }) end
     if N.working and N.peers[N.work] then S.loop('me', 'ratchet', ac.getCar(N.work).position) else S.loop('me', nil) end
   elseif N.work then openMenu()
+  elseif prompt and N.reopen and now > N.reopen then N.reopen = nil; openMenu() -- po diagnostyce od razu wyniki
   elseif prompt then
     if I.act and not crewBusy() then
       startHold = startHold + dt
@@ -4021,6 +5383,7 @@ function script.update(dt)
   F.frame(dt)
   updateCamera(dt)
   updateVRPanel()
+  W.vrUpdate()
 end
 
 function script.draw3D()
@@ -4047,7 +5410,7 @@ function script.draw3D()
       render.circle(p + dir * 0.001, dir, size * 0.74, rgbm(0.05, 0.05, 0.06, 0.95), nil, true)
       if t.prog > 0 then
         local c = GREEN
-        if R.step.kind == 'torque' and not t.done then c = (L.level.blind or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED
+        if R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED
         elseif t.bad then c = RED end
         render.circle(p + dir * 0.002, dir, size * 0.7 * math.sqrt(math.min(1, t.prog)), c, nil, true)
       end
@@ -4056,7 +5419,7 @@ function script.draw3D()
   if canvas and sim.isVRConnected and (R or M or wantPrompt()) then
     if M then
       -- lista wisi w miejscu, żeby dało się patrzeć na kolejne wiersze
-      if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -(MH / 2 - ROW_Y - ROW_H / 2) / PW, 0) end -- wzrok trafia od razu w „Zacznij”
+      if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * saved.vrFar + vec3(0, saved.vrUp - (MH / 2 - ROW_Y - ROW_H / 2) / PW, 0) end -- wzrok trafia od razu w „Zacznij”
       quad.pos, quad.width = M.pos, 1
       local n = (eye - M.pos):normalize()
       local a = sim.headsetLook:dot(n)
@@ -4068,10 +5431,10 @@ function script.draw3D()
     elseif R then
       local t = world(R.targets[1].p)
       local d = vec3(eye.x - t.x, 0, eye.z - t.z):normalize()
-      quad.pos = vec3(t.x + d.x * 0.15, t.y + 0.42, t.z + d.z * 0.15)
+      quad.pos = vec3(t.x + d.x * 0.15, math.max(t.y + 0.42, R.step.at == 'under' and groundY() + 0.75 or -1e9) + saved.vrUp, t.z + d.z * 0.15)
       quad.width = 0.95
     else
-      quad.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * 1.4 + vec3(0, -0.15, 0)
+      quad.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * saved.vrFar + vec3(0, saved.vrUp - 0.15, 0)
       quad.width = 0.8
     end
     quad.height = quad.width * MH / PW
@@ -4083,9 +5446,112 @@ function script.draw3D()
     render.setCullMode(render.CullMode.None)
     render.shaderedQuad(quad)
   end
+  W.vrDraw()
   render.setCullMode(render.CullMode.Back)
   render.setDepthMode(render.DepthMode.Normal)
   render.setBlendMode(render.BlendMode.Opaque)
+end
+
+-- Okna: kierowca przeciąga je myszą, położenie zostaje zapamiętane ------------------------------------------
+
+-- Zwraca lewy górny róg okna. hold: wysokość paska, za który można złapać
+function W.place(name, w, h, sw, sh, dx, dy, hold)
+  local x, y = saved[name .. 'X'], saved[name .. 'Y'] -- 0-1 wolnego miejsca, -1 = domyślnie
+  x = x >= 0 and x * math.max(1, sw - w) or dx
+  y = y >= 0 and y * math.max(1, sh - h) or dy
+  local u = ac.getUI()
+  local m, down = u.mousePos, u.isMouseLeftKeyDown
+  if m and not sim.isVRConnected and (my.speedKmh < 5 or W.edit) then
+    if down and not W.was and not W.on and not I.hover and not u.wantCaptureMouse and m.x >= x and m.x <= x + w and m.y >= y and m.y <= y + hold then W.on = { name = name, x = m.x - x, y = m.y - y, x0 = m.x, y0 = m.y } end
+    local q = W.on
+    if q and q.name == name and down then
+      if q.moved or math.abs(m.x - q.x0) + math.abs(m.y - q.y0) > 4 then
+        q.moved = true
+        x, y = math.max(0, math.min(sw - w, m.x - q.x)), math.max(0, math.min(sh - h, m.y - q.y))
+        saved[name .. 'X'], saved[name .. 'Y'] = x / math.max(1, sw - w), y / math.max(1, sh - h)
+      end
+    end
+  end
+  return vec2(x, y)
+end
+
+function W.reset()
+  for _, n in ipairs({ 'panel', 'menu', 'gauge' }) do saved[n .. 'X'], saved[n .. 'Y'] = -1, -1 end
+  saved.winK, saved.vrFar, saved.vrUp = 1, 1.4, 0
+end
+
+W.GW, W.ROW = 330, 34
+-- Wartości na wskaźnikach: { nazwa, tekst, 0-1, kolor }. Ciśnienie zamiast poziomu oleju: poziom widać tylko na bagnecie
+function W.values()
+  local rpm, limit = Q.field(my, 'rpm', 0), Q.field(my, 'rpmLimiter', 7500)
+  if limit < 1000 then limit = 7500 end
+  local bar0 = L.oilPressure(rpm, limit, D.oil)
+  local low = rpm > 300 and D.oil < 0.45
+  local r = { { T('gOil'), string.format('%.1f bar', bar0), bar0 / 6, low and (D.oil < 0.2 and RED or YELLOW) or GREEN } }
+  local water = Q.field(my, 'waterTemperature', 0)
+  if water < 30 then W.warm = math.min(88, (W.warm or 60) + (rpm > 300 and 0.02 or 0)); water = W.warm end -- auto bez czujnika
+  water = math.min(water, 100) + D.heat
+  r[2] = { T('gWater'), string.format('%d °C', math.floor(water + 0.5)), (water - 40) / 100, water > 118 and RED or water > 105 and YELLOW or GREEN }
+  local share = my.fuel / math.max(1, my.maxFuel or 1)
+  r[3] = { T('gFuel'), string.format('%.1f L', my.fuel), share, share < 0.05 and RED or share < 0.12 and YELLOW or GREEN }
+  if cfg.on.alternator then
+    local v = 9 + 4.9 * D.volts
+    r[4] = { T('gVolt'), string.format('%.1f V', v), (v - 8) / 6.5, v < 10.8 and RED or v < 12.2 and YELLOW or GREEN }
+  end
+  return r
+end
+
+function W.draw(o, k)
+  local list = W.values()
+  local h = #list * W.ROW + 16
+  ui.drawRectFilled(o, vec2(o.x + W.GW * k, o.y + h * k), rgbm(0.06, 0.07, 0.08, 0.82), 8 * k)
+  for n, v in ipairs(list) do
+    local y = 9 + (n - 1) * W.ROW
+    put(v[1], 17, 14, y + 1, GREY, k, o)
+    local w = ui.measureDWriteText(v[2], 20 * k).x / k
+    local blink = v[4] == RED and now % 0.8 < 0.35
+    put(v[2], 20, W.GW - 14 - w, y - 1, blink and WHITE or v[4], k, o)
+    bar(14, y + 24, W.GW - 28, 4, rgbm(1, 1, 1, 0.14), k, o)
+    bar(14, y + 24, (W.GW - 28) * math.max(0, math.min(1, v[3])), 4, v[4], k, o)
+  end
+end
+
+function W.height() return ((cfg.on.alternator and 4 or 3) * W.ROW + 16) end
+function W.shown() return cfg.GAUGES ~= 0 and saved.gauge ~= 0 and not sim.isReplayActive end
+
+function W.gauges(w, h)
+  if W.shown() then
+    local k = saved.winK
+    withFont(W.draw, W.place('gauge', W.GW * k, W.height() * k, w, h, w - (W.GW + 24) * k, h * 0.42, W.height() * k), k)
+  end
+  local u = ac.getUI()
+  if not u.isMouseLeftKeyDown then W.on = nil end
+  W.was = u.isMouseLeftKeyDown
+end
+
+-- VR: wskaźniki wiszą w kabinie z prawej strony, nad kierownicą
+function W.vrUpdate()
+  if not sim.isVRConnected or not W.shown() or now < (W.vrAt or 0) then return end
+  W.vrAt = now + 0.2
+  W.canvas = W.canvas or ui.ExtraCanvas(vec2(W.GW, 4 * W.ROW + 16) * 2, 3)
+  W.canvas:clear(rgbm(0, 0, 0, 0))
+  W.canvas:update(function() withFont(W.draw, vec2(0, 0), 2) end)
+  W.canvas:mipsUpdate()
+end
+
+function W.vrDraw()
+  if not sim.isVRConnected or not W.canvas or not W.shown() or R or M or sim.cameraMode ~= ac.CameraMode.Cockpit then return end
+  local eye = Q.field(my, 'driverEyePosition', nil) or vec3(0, my.aabbCenter.y + 0.25, -0.1)
+  local k = math.min(1.1, saved.vrFar * 0.55)
+  W.quad = W.quad or { async = true, pos = vec3(), width = 0.2, height = 0.1, up = vec3(0, 1, 0), textures = { txPanel = false }, values = { gWhite = 1 }, shader = quad.shader }
+  W.quad.pos = my.bodyTransform:transformPoint(vec3(eye.x - 0.34 * k, eye.y - 0.2 + saved.vrUp, eye.z + 0.75 * k))
+  W.quad.width = 0.26 * k
+  W.quad.height = W.quad.width * (4 * W.ROW + 16) / W.GW
+  W.quad.textures.txPanel, W.quad.values.gWhite = W.canvas, sim.whiteReferencePoint
+  render.setBlendMode(render.BlendMode.AlphaBlend)
+  render.setDepthMode(render.DepthMode.Off)
+  render.setCullMode(render.CullMode.None)
+  render.shaderedQuad(W.quad)
 end
 
 function script.drawUI()
@@ -4093,10 +5559,17 @@ function script.drawUI()
   local scale = ac.getUI().uiScale or 1
   local w, h = sim.windowWidth / scale, sim.windowHeight / scale
   if R or M or wantPrompt() then
-    local k = math.min(1, (w - 40) / PW)
-    local o = vec2(w / 2 - PW * k / 2, h - ((M and MH or PH) + 60) * k)
+    local k = math.min(saved.winK, (w - 40) / PW)
+    local name, tall = M and 'menu' or 'panel', M and MH or PH
+    local o = W.place(name, PW * k, tall * k, w, h, w / 2 - PW * k / 2, h - (tall + 60) * k, M and 52 * k or tall * k)
     if M then M.box = { x = o.x, y = o.y, k = k }; withFont(drawMenu, o, k) else withFont(drawPanel, o, k); F.screen(o, k, scale) end
-  elseif note and now < note.till then
+  elseif W.edit then
+    local k = math.min(saved.winK, (w - 40) / PW)
+    local o = W.place('panel', PW * k, PH * k, w, h, w / 2 - PW * k / 2, h - (PH + 60) * k, PH * k)
+    withFont(function() ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + PH * k), rgbm(0.06, 0.07, 0.08, 0.88), 8 * k); put(T('winHere'), 34, 24, 70, YELLOW, k, o) end)
+  end
+  W.gauges(w, h)
+  if not (R or M or wantPrompt()) and note and now < note.till then
     withFont(function()
       local s = ui.measureDWriteText(note.text, 26)
       ui.drawRectFilled(vec2(w / 2 - s.x / 2 - 18, h * 0.16), vec2(w / 2 + s.x / 2 + 18, h * 0.16 + s.y + 16), rgbm(0.06, 0.07, 0.08, 0.85), 6)
@@ -4106,10 +5579,18 @@ function script.drawUI()
 end
 
 ac.onOnlineWelcome(function(_, config)
-  cfg = L.readConfig(function(k, d) return config:get('FR_PIT_REPAIR', k, d) end)
+  cfg = L.readConfig(function(k, d)
+    if type(d) ~= 'string' then return config:get('FR_PIT_REPAIR', k, d) end
+    local v = config:get('FR_PIT_REPAIR', k, nil) -- gra dzieli tekst po przecinkach, więc składamy listę z powrotem
+    if type(v) == 'table' then v = #v > 0 and table.concat(v, ', ') or nil end
+    return v or d
+  end)
+  pcall(math.randomseed, os.time() + (my.sessionID or 0) * 977)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
   parts, cuts, model, glass, N.ctx, F.nuts = {}, {}, nil, { list = {} }, {}, {}
   if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
+  if #cfg.on.bad > 0 then log('unknown names in FAULTS: ' .. table.concat(cfg.on.bad, ', ')) end
+  F.engines = {}
   S.load()
   N.load()
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
@@ -4128,6 +5609,8 @@ ac.onRelease(function()
   S.stop()
   for key in pairs(F.list) do F.drop(key) end
   for i in pairs(N.hid) do pcall(N.showWheels, i, 0) end
+  for i in pairs(N.off or {}) do N.showParts(i, 0, 1) end
+  Q.release()
   for i = 0, 3 do setGrip(i, 0) end
   for id in pairs(hidden) do setPart(id, true) end
   if steering then physics.offsetUserSteering(0, false) end
@@ -4154,6 +5637,15 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
   end
   if cfg.MECHANIC ~= 0 and ui.checkbox and ui.checkbox(T('crew'), saved.crew ~= 0) then saved.crew = saved.crew ~= 0 and 0 or 1 end
   if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
+  if cfg.GAUGES ~= 0 and ui.checkbox and ui.checkbox(T('winGauge'), saved.gauge ~= 0) then saved.gauge = saved.gauge ~= 0 and 0 or 1 end
+  if ui.slider then
+    if sim.isVRConnected then
+      saved.vrFar = ui.slider('##frprFar', saved.vrFar, 0.6, 2.5, T('vrFar') .. ': %.1f m')
+      saved.vrUp = ui.slider('##frprUp', saved.vrUp, -0.6, 0.6, T('vrUp') .. ': %.2f m')
+    else saved.winK = ui.slider('##frprWin', saved.winK * 100, 50, 150, T('winSize') .. ': %.0f%%') / 100 end
+  end
+  if not sim.isVRConnected and ui.checkbox and ui.checkbox(T('winEdit'), W.edit or false) then W.edit = not W.edit end
+  if ui.button(T('winReset')) then W.reset() end
   if cfg.TEST_MODE ~= 0 then
     ui.separator()
     ui.text(T('test'))
@@ -4162,6 +5654,8 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     if ui.button(T('testWheel')) then simulate(false, true) end
     if ui.button(T('testAll')) then simulate(true, true, true) end
     if ui.button(T('testClear')) then clearAll(); writeBody() end
+    ui.text(T('testFault'))
+    for _, f in ipairs(L.FAULTS) do if not f.game and cfg.on[f.id] and ui.button(partName(f.id)) then Q.add(f.id, f.at == 'wheel' and 1 or nil); dismissed = false end end
   end
   return false
 end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(320, 460))

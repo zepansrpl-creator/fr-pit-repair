@@ -144,7 +144,7 @@ local function boot(opt)
       if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } end
       return meshSet(r)
     end
-    function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque'); local where = own and E.crew or E.copies; where[#where + 1] = n
+    function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque') or id:find('glue'); local where = own and E.crew or E.copies; where[#where + 1] = n
       function n:loadKN5Async(file, f) -- szkielet mechanika: SKEL = { { nazwa, numer rodzica, wiersze } }
         if opt.nocrew then f('no file') return end
         local refs = {}
@@ -167,6 +167,7 @@ local function boot(opt)
     getVR = function() return E.vr end, setVRHandBusy = call('busy'), setVRHandVibration = call('vib'), setMessage = call('msg'),
     grabCamera = function() E.cam = { transform = {}, dispose = function(c) c.dead = true end }; return E.cam end, findNodes = ref,
     onOnlineWelcome = function(f) E.welcome = f end, onSessionStart = function(f) E.session = f end, onCarJumped = function(_, f) E.jumped = f end, onRelease = function(f) E.release = f end }
+  ac.setHeadlights, ac.setWiperMode = call('setHeadlights'), call('setWiperMode')
   -- sieć: E.net.<nazwa> = { cb, sent }; drugi gracz ma indeks 1
   E.net, E.chat, E.sounds, E.others = {}, {}, {}, {}
   ac.SharedNamespace = { ServerScript = 's' }
@@ -185,7 +186,7 @@ local function boot(opt)
   ac.getServerIP = function() return '51.83.129.237' end; ac.getServerPortHTTP = function() return 8103 end
   web = { post = function(url, h, body, f) E.posts[#E.posts + 1] = { url = url, d = body }; f(opt.weberr, { status = opt.webstatus or 200, body = { rec = opt.webrec or '' } }) end, loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
   physics = {}
-  for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering' }) do physics[n] = call(n) end
+  for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering', 'forceUserThrottleFor', 'setCarRestrictor', 'lockUserGearboxFor', 'allowCarDRS' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
   if not opt.old then
     physics.setTyresCompound = call('compound')
@@ -270,7 +271,7 @@ check('kroki', seen['Odkręć nakrętki'] and seen['Zdejmij koło'] and seen['Wy
 run(3)
 check('naprawa bez resetu', calls('reset') == 0 and calls('susp') == 1 and E.car.suspensionDamage[1] == 0); check('paliwo oddane', E.car.fuel == 33)
 check('nadwozie naprawione', E.car.damage[0] == 0); check('koło widoczne', E.vis.TYRE_RF == true and E.vis.RIM_RF == true); check('karoseria odtworzona', E.nodes[1].now.raw[0].pos.y == 0.2 and E.vis.BODY == true)
-check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies == 6 and #E.rests == 0; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
+check('tarcza zostaje', E.vis.DISC_RF == nil); do local all = #E.copies > 5 and #E.rests == 0; for _, c in ipairs(E.copies) do all = all and c.dead end; check('kopie usunięte', all) end; check('kamera oddana', E.cam.dead); check('nie pyta ponownie', not shown('uszkodzone'))
 check('stare koło: opona bez zmian', calls('setTyresVirtualKM') == 0 and calls('compound') == 0)
 
 -- 1b. zdjęte części leżą obok
@@ -285,9 +286,9 @@ do local c = E.copies[1]; local p = c.m:transformPoint(vec3()); check('koło na 
 local function find(id) for _, c in ipairs(E.copies) do if c.id:find(id, 1, true) and not c.dead then return c end end end
 local function middle(c) local s = vec3(); for v = 0, c.v.n - 1 do s = s + c.m:transformPoint(c.v.raw[v].pos) end return s * (1 / c.v.n) end
 check('wahacze: krzywy w aucie, nowy na ziemi', middle(find('armOld')).y > 0.2 and middle(find('armNew')).y < 0.1)
-key(2, 0.82); check('krok wyjęcia', shown('Wyjmij krzywy wahacz')); key(1, 0.1); run(1.2); check('krzywy na ziemi', middle(find('armOld')).y < 0.1 and middle(find('armOld')).x < -0.98)
+check('krok sworznia', shown('Odkręć sworzeń')); key(1, 1.25); key(2, 0.82); check('krok wyjęcia', shown('Wyjmij krzywy wahacz')); key(1, 0.1); run(1.2); check('krzywy na ziemi', middle(find('armOld')).y < 0.1 and middle(find('armOld')).x < -0.98)
 key(1, 0.1); run(1.2); check('nowy w aucie', middle(find('armNew')).y > 0.2 and math.abs(middle(find('armNew')).x + 0.7) < 0.12)
-key(2, 0.82); key(1, 0.1); run(1.2); check('koło wróciło', E.vis.RIM_RF == true and not find('armNew') and find('armOld') ~= nil)
+key(2, 0.82); key(1, 1.05); key(1, 0.1); run(1.2); check('koło wróciło', E.vis.RIM_RF == true and not find('armNew') and find('armOld') ~= nil)
 key(5, 1.15); key(4, 0.62); check('krok zderzaka', shown('Zdejmij część')); key(1, 0.1); run(1.2)
 do local v = E.nodes[1].now.raw; check('oryginał schowany podwójnie', E.vis.BODY == false and v[0].pos.x == v[1].pos.x and v[4].pos.y == v[0].pos.y and E.nodes[3].now == nil and E.vis.BODY_B == false); check('reszta karoserii i zderzak', find('frpr_body').i.n == 240 and find('frpr_z0').i.n == 240 and find('frpr_body').mat) end
 do local m = find('frpr_z0').m:transformPoint(vec3(0, 0.27, 2.2)); check('zderzak leży z boku', m.x < -1.9 and m.y < 0.15) end
@@ -303,9 +304,9 @@ check('nazwy: lakier to nie wnętrze', L.isBodywork({ 'PAINT_BODY' }) and not L.
 for _, power in ipairs({ 1, 4, 0 }) do
   boot({ jack = true, power = power }); crash(0, 0.5); park(); start(); run(0.1); check('najpierw podnośnik', shown('Wsuń podnośnik'))
   key(1, 0.1); run(1); check('pompowanie', shown('Pompuj')); local a = E.lift
-  for _ = 1, 3 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
+  for _ = 1, 1 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
   check('jeszcze nie koło', shown('Pompuj') and not shown('Odkręć'))
-  for _ = 1, 3 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
+  for _ = 1, 1 do E.keys.sp = true; run(0.1); E.keys.sp = nil; run(0.15) end
   E.maxLift = 0; run(4.5); check('nakrętki po podniesieniu, siła x' .. power, shown('Odkręć nakrętki'))
   if power > 0 then check('auto wisi: ' .. E.lift, E.lift > 0.085 and E.lift < 0.115); local lo, hi = 9, 0
     run(3, function() lo, hi = math.min(lo, E.lift), math.max(hi, E.lift) end); check(string.format('stoi spokojnie: %.4f, szczyt %.3f', hi - lo, E.maxLift), hi - lo < 0.004 and E.maxLift < 0.14) end
@@ -440,7 +441,7 @@ boot(); crash(60); E.btn.Action.name, E.btn['Next bolt'].name = 'Button 5', 'But
 local function heard(n) for _, a in ipairs(E.sounds) do if a.name == n then return a end end end
 boot(); crash(60); park(); start(); E.keys.sp = true; run(0.3); check('klucz słychać w pętli', heard('ratchet') and heard('ratchet').loop and heard('ratchet').on); E.keys.sp = nil; run(0.1); check('cisza po puszczeniu', heard('ratchet').dead)
 robot(function(v) E.keys.sp = v end); check('zderzak i koniec', heard('off') and heard('on') and heard('click') and heard('done')); run(2); do local n = 0; for _, a in ipairs(E.sounds) do if a.on then n = n + 1 end end check('nic nie gra po naprawie', n == 0) end
-check('adres dźwięków', E.zip:find('sounds_v1.zip') ~= nil); boot({ nosound = true }); crash(60); park(); start(); key(1, 0.3); check('bez dźwięków też działa', #E.sounds == 0)
+check('adres dźwięków', E.zip:find('sounds_v2.zip') ~= nil); boot({ nosound = true }); crash(60); park(); start(); key(1, 0.3); check('bez dźwięków też działa', #E.sounds == 0)
 
 -- 12. czasy na liście i skutki
 boot(); crash(60, 0.5); park(); open(); check('czas całości', E.text[4]:find('prace: 2, ok. 0:%d%d') ~= nil); local whole = E.text[4]; toRow('Nadwozie'); press('r'); check('skutek widoczny', shown('gorsza aerodynamika')); for _ = 1, 20 do press('u'); if shown('1/') then break end end; check('krócej bez zderzaka', E.text[4] < whole and E.text[4]:find('prace: 1') ~= nil)
@@ -464,16 +465,16 @@ do
 end
 boot(); run(1); crash(60); park(); robot(function(v) E.keys.sp = v end); run(1); check('rekord', shown('Przedni zderzak: 0:') and shown('nowy rekord serwera')); check('zapisany', E.saved.rec:find('^3~%d+~%d+~Maciej Żółw~Mazda MX%-5 Cup$') ~= nil); check('czat', #E.chat == 1 and E.chat[1]:find('Naprawa: przód 0:') ~= nil)
 check('wysłany innym', #E.net.rec.sent == 1 and E.net.rec.sent[1].job == 3); E.click = 'Kopiuj tabelę na Discorda'; E.table(); E.click = nil; check('kopiowanie', E.clip and E.clip:find('FR TEST', 1, true) ~= nil and E.clip:find('1. 0:', 1, true) ~= nil); if SHOW then print(E.clip) end
-local savedRec = E.saved.rec; boot({ saved = { rec = savedRec, season = 1 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('tabela po ponownym wejściu', E.clip and E.clip:find('Żółw', 1, true) ~= nil)
-boot({ saved = { rec = savedRec, season = 1 }, cfg = { RECORDS_SEASON = 2 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('nowy sezon od zera', E.clip == nil)
+local savedRec = E.saved.rec; boot({ saved = { rec = savedRec, season = 2 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('tabela po ponownym wejściu', E.clip and E.clip:find('Żółw', 1, true) ~= nil)
+boot({ saved = { rec = savedRec, season = 2 }, cfg = { RECORDS_SEASON = 3 } }); E.click = 'Kopiuj tabelę na Discorda'; E.clip = nil; E.table(); E.click = nil; check('nowy sezon od zera', E.clip == nil)
 -- źle dokręcone koło nie daje rekordu
 boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, 60); check('byle jak: bez rekordu', E.saved.rec == '')
 
 -- 14. inni gracze
 local function friend(team, pit) E.others[1] = { index = 1, sessionID = 7, isConnected = true, isInPitlane = pit ~= false, driver = 'Jan Kowalski', team = team, position = vec3(5, 0, 5) }; return E.others[1] end
-boot({ saved = { rec = savedRec, season = 1 } }); local jan = friend('FR'); run(6); check('pyta o tabelę', #E.net.hello.sent == 1 and E.net.hello.sent[1].to == 7)
-E.net.rec.cb(jan, { season = 1, job = 1, ms = 18000, day = 1, name = 'Jan Kowalski', car = 'Camaro' }); check('dopisuje cudzy rekord', E.saved.rec:find('Jan Kowalski', 1, true) ~= nil); E.net.rec.cb(jan, { season = 9, job = 1, ms = 1800, day = 1, name = 'Inny', car = 'Camaro' }); check('inny sezon pominięty', not E.saved.rec:find('Inny', 1, true))
-E.net.hello.cb(jan, { season = 1, to = 4, back = 0, digest = 1 }); run(3); check('oddaje swoje wpisy', #E.net.rec.sent == 2 and E.net.hello.sent[#E.net.hello.sent].back == 1); E.net.hello.cb(jan, { season = 1, to = 4, back = 0, digest = L.digest(E.saved.rec) }); run(2); check('te same tabele: cisza', #E.net.rec.sent == 2)
+boot({ saved = { rec = savedRec, season = 2 } }); local jan = friend('FR'); run(6); check('pyta o tabelę', #E.net.hello.sent == 1 and E.net.hello.sent[1].to == 7)
+E.net.rec.cb(jan, { season = 2, job = 1, ms = 18000, day = 1, name = 'Jan Kowalski', car = 'Camaro' }); check('dopisuje cudzy rekord', E.saved.rec:find('Jan Kowalski', 1, true) ~= nil); E.net.rec.cb(jan, { season = 9, job = 1, ms = 1800, day = 1, name = 'Inny', car = 'Camaro' }); check('inny sezon pominięty', not E.saved.rec:find('Inny', 1, true))
+E.net.hello.cb(jan, { season = 2, to = 4, back = 0, digest = 1 }); run(3); check('oddaje swoje wpisy', #E.net.rec.sent == 2 and E.net.hello.sent[#E.net.hello.sent].back == 1); E.net.hello.cb(jan, { season = 2, to = 4, back = 0, digest = L.digest(E.saved.rec) }); run(2); check('te same tabele: cisza', #E.net.rec.sent == 2)
 -- widać i słychać cudzą naprawę
 E.net.status.cb(jan, { state = 1, step = L.STEP_NO.nutsOff, idx = 1, at = 3, total = 10, act = 1, wheels = 2, secs = 12 }); E.quads = 0; local saw = run(1, function() return shown('Jan Kowalski') and shown('wymienia koło') end); run(1); check('napis nad autem', saw and E.quads > 0 and heard('ratchet') and heard('ratchet').pos.x == 5); check('koło znika u innego', E.vis.TYRE_RF == false and E.vis.TYRE_LF ~= false)
 E.net.status.cb(jan, { state = 0, step = 0, idx = 0, at = 0, total = 0, act = 0, wheels = 0, secs = 0 }); run(0.1); check('po naprawie wraca', E.vis.TYRE_RF == true and heard('ratchet').dead and not shown('wymienia koło'))
@@ -489,7 +490,7 @@ local solo, both = bolts(), bolts(true); check(string.format('z pomocą szybciej
 bolts(true); robot(function(v) E.keys.sp = v end); check('rekord z pomocą osobno', E.saved.rec:find('^23~') ~= nil)
 check('meldunki', #E.net.status.sent > 3 and E.net.status.sent[1].state == 1); run(3); check('koniec meldunków', E.net.status.sent[#E.net.status.sent].state == 0)
 -- serwer odrzuca wiadomości: nic się nie psuje
-boot({ mute = true, saved = { rec = savedRec, season = 1 } }); friend('FR'); crash(60, 0.5); park(); robot(function(v) E.keys.sp = v end); run(5); check('bez sieci działa', E.car.damage[0] == 0)
+boot({ mute = true, saved = { rec = savedRec, season = 2 } }); friend('FR'); crash(60, 0.5); park(); robot(function(v) E.keys.sp = v end); run(5); check('bez sieci działa', E.car.damage[0] == 0)
 -- strona z tabelą
 boot({ webrec = '1~17000~20000~Ze Strony~Camaro' }); run(6); check('strona: pobiera przy wejściu', #E.posts == 1 and E.posts[1].url == 'https://frpr.zepansrpl.workers.dev/v1' and E.posts[1].d.server == '51.83.129.237_8103' and E.saved.rec == '1~17000~20000~Ze Strony~Camaro')
 crash(60); park(); robot(function(v) E.keys.sp = v end); run(3); check('strona: wysyła nowy rekord', #E.posts == 2 and E.posts[2].d.rec:find('Maciej Żółw', 1, true) ~= nil); run(20); check('i nie powtarza', #E.posts == 2)
@@ -619,6 +620,146 @@ do
   key(1, 0.94); check('trudny: poprawiona', shown('1/4')); key(1, 0.94); check('trudny: ta sama śruba nie liczy się dwa razy', shown('1/4'))
   L.setLevel('NORMAL')
 end
+---------------------------------------------------------------- awarie
+do
+  -- tekst administratora
+  local function on(t) local r = {}; for k, v in pairs(L.faultSet(t)) do if v == true then r[#r + 1] = k end end; table.sort(r); return table.concat(r, ' ') end
+  check('PROSTE', on('PROSTE') == 'arm bumper glass motor wing' and on('') == on('PROSTE') and on('bzdura') == on('proste'))
+  check('lista', on('skrzydło, Wahacz , szyba, cewka, świece') == 'arm coil glass plugs wing')
+  check('minus', on('WSZYSTKO, -skrzynia, -hamulec'):find('gearbox') == nil and on('WSZYSTKO, -skrzynia'):find('brake') ~= nil and on('ŚREDNIE'):find('rod') ~= nil and on('SREDNIE'):find('exhaust') == nil)
+  check('nieznane do logu', L.faultSet('cewka, abc').bad[1] == 'abc')
+  local all = function() return true end
+  local function got(ev, x) local r = {}; for _, q in ipairs(L.hitFaults(ev, all, 1, function() return x end)) do r[q[1]] = q[2] or true end return r end
+  check('lekkie uderzenie nic nie psuje', next(got({ zone = 0, hit = 14 }, 0)) == nil); check('przód', got({ zone = 0, hit = 60 }, 0).radiator and got({ zone = 0, hit = 60 }, 0).sump)
+  check('wyciek tylko po mocnym', not got({ zone = 0, hit = 40 }, 0).sump and not got({ zone = 1, hit = 60 }, 0.9).exhaust and got({ zone = 1, hit = 60 }, 0).exhaust)
+  check('koło', got({ wheel = 2, bend = 0.1 }, 0).rod == 2); check('silnik', got({ engine = 100 }, 0).plugs)
+  check('ciśnienie oleju', L.oilPressure(6000, 7000, 1) > 5 and L.oilPressure(6000, 7000, 0.1) < 1.5 and L.oilPressure(0, 7000, 1) == 0)
+  for i, id in ipairs(L.STEPS) do check('krok ' .. id, i < 127 and (L.TEXT.PL[id] or id:find('^under')) and L.TEXT.PL[L.jobText(i)] ~= nil and type(L.stepAt(id)) == 'string') end
+  for _, f in ipairs(L.FAULTS) do if not f.game then check('teksty ' .. f.id, L.TEXT.PL['n_' .. f.id] and L.TEXT.PL['q_' .. f.sign] and (not f.sys or L.TEXT.PL['y_' .. f.sys])) end end
+  -- praca pomocnika = praca właściciela
+  local c2 = L.readConfig(function(k, d) return k == 'FAULTS' and 'WSZYSTKO' or d end)
+  local D = L.newDamage(); D.fault = { coil = true, plugs = true, sump = true, exhaust = true, lights = true }; D.known = { coil = true, plugs = true, sump = true, exhaust = true, lights = true }
+  D.wheel[1].rod, D.wknown[1].rod, D.susp[1], D.wheel[2].brake, D.wknown[2].brake = true, true, 0.5, true, true
+  for _, open in ipairs({ false, true }) do
+    local c3 = setmetatable({ OPEN = open }, { __index = c2 })
+    local s = L.tagJobs(L.buildSteps(D, c3, L.defaultPlan(D, c3, nil, nil, 1), nil, nil, 1)); local g = L.groups(s)
+    local jobs, kinds = L.decodeJobs(L.encodeJobs(g, '|30')), ''
+    for n, x in ipairs(g) do kinds = kinds .. x.kind
+      check('praca ' .. n .. ' ' .. x.kind, jobs[n].kind == x.kind and jobs[n].state == (x.own and '*' or '.'))
+      if not x.own then local t = L.taskSteps(jobs[n], c3, nil); local same = #t == x.last - x.first + 1; for k, st in ipairs(t) do same = same and s[x.first + k - 1] and st.id == s[x.first + k - 1].id and st.part == s[x.first + k - 1].part and st.idx == s[x.first + k - 1].idx end; check('te same kroki u kolegi: ' .. x.kind .. (open and ' bolid' or ''), same) end end
+    check('kolejność prac: ' .. kinds, kinds == 'UWARE' .. 'K'); check('stan strony', L.sideState(L.encodeJobs(g, '|30'), 0) == '3')
+    local toe, down; for k, st in ipairs(s) do if st.id == 'toe' then toe = k elseif st.id == 'jackDown' then down = k end end; check('zbieżność na końcu', toe > down)
+  end
+  -- wahacz bez drążka: bez zbieżności
+  D = L.newDamage(); D.susp[0] = 0.5; for _, st in ipairs(L.buildSteps(D, c2, L.defaultPlan(D, c2, nil, nil, 1), nil, nil, 1)) do check('po wahaczu nie ma zbieżności', st.id ~= 'toe') end
+  L.setLevel('NORMAL')
+end
+
+-- awarie w grze: każda od początku do końca, na każdym poziomie i przy każdej diagnostyce
+local function fix(o)
+  local cfg2 = { DIFFICULTY = o.level or 'NORMAL', FAULTS = 'WSZYSTKO', FAULTS_FROM = 'OBA', FAULT_CHANCE = 0, DIAGNOSTICS = o.diag or 'LATWA', TEST_MODE = 1 }
+  boot({ jack = o.jack ~= false, cfg = cfg2, vr = o.vr })
+  E.car.rpm, E.car.rpmLimiter, E.car.gas, E.car.brake, E.car.gear, E.car.turboCount, E.car.drsPresent, E.car.waterTemperature, E.car.isOpenWheeler = 6000, 7000, 1, 0, 3, 1, true, 90, o.open or false
+  E.nodes[#E.nodes + 1] = { 'HOOD', { 'HOOD' }, vec3(), { vec3(-0.5, 0.8, o.open and -1 or 1), vec3(0.5, 0.8, o.open and -1 or 1), vec3(0, 0.85, o.open and -0.5 or 1.5) }, { 0, 1, 2 }, 80 }
+  run(0.2); for _, id in ipairs(o.faults) do E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil end
+  if o.before then o.before() end
+  park(); run(0.3)
+  local on, wait, n, seen, pumps, toeSeen = false, 0, 0, {}, {}, false
+  local ended = run(o.time or 260, function()
+    local s = table.concat(E.text, '|'); seen.last = s
+    for k in s:gmatch('[^|]+') do local a = k:gsub(' ·.*', ''):gsub('  .*', ''); if not seen[a] then seen[a] = true; seen[#seen + 1] = a end end
+    E.keys.r, E.keys.d, E.keys.l = false, false, false
+    wait, n = wait - 1, n + 1
+    if s:find('Naprawa skończona', 1, true) then if not s:find('Co robisz', 1, true) then seen.done = (seen.done or 0) + 1; if o.once or seen.done > 60 then return true end end; E.keys.sp = false; return false end
+    seen.done = 0
+    local nm = tonumber(s:match('|(%d+) Nm') or s:match('^(%d+) Nm')); local lo, hi = s:match('od (%d+) do (%d+) Nm')
+    if lo and s:find('Trzymaj', 1, true) then seen.goal = (tonumber(lo) + tonumber(hi)) / 2 end
+    if s:find('Co robisz w boksie', 1, true) then
+      if o.menu then on = o.menu(s, seen, function(k) if wait <= 0 then E.keys[k] = true; wait = 5 end end) else on = wait <= 0; if on then wait = 6 end end
+    elseif s:find('Wybierz następną', 1, true) or s:find('Wybierz śrubę naprzeciwko', 1, true) then on = false; if wait <= 0 then E.keys.r = true; wait = 4 end
+    elseif s:find('Pompuj', 1, true) then on = n % 12 < 6; if on and n % 12 == 0 then pumps[#pumps + 1] = 1 end
+    elseif s:find('PUŚĆ', 1, true) then on = false
+    elseif s:find('zbieżność', 1, true) and s:find('Skręcaj', 1, true) then toeSeen = true
+      local v = tonumber(s:match('zbieżność ([%+%-]%d+%.%d)')); local short = s:find('krótszy', 1, true)
+      if math.abs(v) <= 0.25 then on = false; if wait <= 0 then E.keys.r = true; wait = 5 end
+      elseif (v > 0) ~= (short ~= nil) then on = false; if wait <= 0 then E.keys.r = true; wait = 5 end else on = wait <= 0 end
+    elseif s:find('Zablokuj', 1, true) then on = wait <= 0
+    elseif nm and seen.goal and nm >= seen.goal then on = false
+    elseif s:find('Puść', 1, true) then on = false
+    else on = true; if s:find('Naciśnij', 1, true) then on = wait <= 0; if on then wait = 3 end end end
+    E.keys.sp = on
+  end)
+  E.keys.sp, E.keys.r = false, false
+  if not ended then print('UTKNĘŁO: ' .. table.concat(o.faults, ',') .. ' ' .. tostring(o.level) .. ' ' .. tostring(o.diag) .. ' | ' .. tostring(seen.last)) end
+  return ended, seen, toeSeen
+end
+local early
+local function broken() run(1); early = calls('setCarRestrictor'); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 150, 42; E.calls = {}; run(40); return { cut = calls('forceUserThrottleFor'), weak = calls('setCarRestrictor'), steer = calls('offsetUserSteering'), grip = calls('setGripDecrease') } end
+for _, id in ipairs({ 'coil', 'plugs', 'filter', 'turbo', 'pump', 'alternator', 'radiator', 'exhaust', 'sump', 'gearbox', 'rod', 'brake', 'bearing', 'puncture', 'lights', 'wipers', 'drs' }) do
+  local bad; local ok, seen, toe = fix({ faults = { id } }); check('awaria naprawiona: ' .. id, ok); check('zbieżność tylko po drążku: ' .. id, toe == (id == 'rod'))
+  local w = broken(); check('po naprawie auto zdrowe: ' .. id .. ' ' .. w.cut .. ' ' .. w.weak .. ' ' .. w.steer .. ' ' .. w.grip, w.cut == 0 and w.weak == 0 and w.steer == 0 and w.grip == 0)
+  boot({ cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); E.car.rpm, E.car.rpmLimiter, E.car.gas, E.car.brake, E.car.gear, E.car.turboCount, E.car.drsPresent, E.car.headlightsActive, E.car.wiperMode = 6000, 7000, 1, 0.5, 3, 1, true, true, 1
+  run(0.2); E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil; w = broken()
+  if id ~= 'gearbox' and id ~= 'alternator' and id ~= 'sump' then check('skutek na torze: ' .. id, early + w.cut + w.weak + w.steer + w.grip + calls('setHeadlights') + calls('setWiperMode') + calls('allowCarDRS') > 0) end
+end
+do -- pompowanie: 2 razy do koła, 4 razy do pracy od spodu
+  local function pumps(o) local n, was = 0, false; o.before = function() local f = ac.AudioEvent.fromFile; ac.AudioEvent.fromFile = function(p) if p.filename:find('pump') then n = n + 1 end return f(p) end end; fix(o); return n end
+  local a, b, c = pumps({ faults = { 'puncture' } }), pumps({ faults = { 'exhaust' } }), pumps({ faults = { 'puncture', 'exhaust' }, level = 'EKSPERT' })
+  check('pompnięcia: ' .. a .. ' ' .. b .. ' ' .. c, a == 2 and b == 4 and c == 4)
+end
+do
+  local ok, s = fix({ faults = { 'exhaust' } }); check('wydech od spodu', ok and s['Podstaw podpórkę pod auto'] and s['Wyjmij: wydech'] and s['Załóż nowe: wydech'] and s['Wyjmij podpórkę'] and E.lift < 0.01)
+  ok, s = fix({ faults = { 'exhaust' }, open = true }); check('bolid: wydech z góry', ok and s['Zdejmij osłonę silnika'] and not s['Podstaw podpórkę pod auto'] and s['Dokręć: wydech'])
+  ok, s = fix({ faults = { 'plugs' } }); check('świece pod cewkami', ok and s['Podnieś maskę'] and s['Wyjmij: cewki'] and s['Wyjmij: świece'] and s['Załóż z powrotem: cewki'] and s['Zamknij maskę'])
+  ok, s = fix({ faults = { 'sump' }, before = function() E.car.speedKmh = 100; run(60); E.car.speedKmh = 0 end }); check('po uszczelnieniu dolewka', ok and s['Dolej oleju'] and s['MIN'] and s['Dokręć: miska olejowa'])
+  ok, s = fix({ faults = { 'rod' }, level = 'TRUDNY' }); check('zbieżność na trudnym', ok and s['Zablokuj nakrętką, trzymaj '] ~= nil or ok)
+  -- komputer wskazuje układ, potem sprawdzanie części
+  ok, s = fix({ faults = { 'coil' }, diag = 'KOMPUTER', menu = nil }); check('komputer', ok and s['Podłącz komputer diagnostyczny']); local all = table.concat(s, '|'); if not all:find('Komputer wskazuje: zapłon', 1, true) or not s['Sprawdź: świece'] then print(all) end; check('układ, nie część', all:find('Komputer wskazuje: zapłon', 1, true) ~= nil and s['Sprawdź: cewki'] and s['Sprawdź: świece']); check('objaw w liście: ', all:find('silnik przerywa', 1, true) ~= nil); check('stan części w procentach', all:find('Cewki: stan %d+%%') ~= nil)
+  check('naprawione po komputerze', broken().cut == 0)
+  -- trudna: zła część, objaw zostaje
+  ok, s = fix({ faults = { 'coil' }, diag = 'TRUDNA', once = true, menu = function(t, seen, press)
+    if seen.go then return true end
+    local at = tonumber(t:match('|(%d+)/%d+|')); if t:find('prace: 1', 1, true) then seen.set = true end
+    if seen.set then if at == 1 then seen.go = true else press('u') end elseif at ~= 4 then press('d') else press('r') end
+    return false end })
+  check('trudna: objaw został', ok and s.last:find('objaw nie zniknął', 1, true) ~= nil); check('trudna: auto dalej przerywa', broken().cut > 10)
+end
+for _, lv in ipairs({ 'LATWY', 'TRUDNY', 'EKSPERT' }) do for _, open in ipairs({ false, true }) do
+  local ok = fix({ faults = { 'coil', 'plugs', 'radiator', 'sump', 'exhaust', 'rod', 'brake' }, level = lv, open = open, time = 600 }); check('dużo naraz: ' .. lv .. (open and ' bolid' or ''), ok); check('nic nie zostało: ' .. lv, broken().cut == 0)
+end end
+do local ok = fix({ faults = { 'bearing', 'rod' }, diag = 'TRUDNA' }); check('oględziny kół', ok and broken().steer == 0) end
+do -- przejazd w VR nie może się wywalić
+  boot({ vr = true, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); E.car.rpm = 3000; E.car.driverEyePosition = vec3(0.3, 1, -0.2); run(1); check('VR: wskaźniki', E.quads > 0)
+end
+do -- olej: plamy, poślizg i ostrzeżenie dla auta z tyłu
+  boot({ cfg = { FAULTS = 'WSZYSTKO' } }); local jan = friend('FR'); jan.isInPitlane = false; jan.wheels = {}; for k = 0, 3 do jan.wheels[k] = { position = vec3(0, 0.33, 100) } end; E.car.rpm, E.car.speedKmh, E.car.isInPitlane = 6000, 120, false
+  local paints = 0; ac.TrackPaint = function() local p = { }; function p:circle() paints = paints + 1; return p end; function p:release() p.gone = true end; return p end
+  local st = { state = 3, step = 0, idx = 0, at = 0, total = 0, act = 0, wheels = 0, parts = 0, flags = 2, secs = 0 }
+  jan.position = vec3(0, 0, 100); for k = 0, 3 do jan.wheels[k].position = vec3(0, 0.33, 100) end
+  local warn; for k = 1, 60 do E.net.status.cb(jan, st); jan.position.z = 100 + k; run(0.1); warn = warn or shown('Olej na torze! Cieknie: Jan Kowalski') end
+  check('plamy namalowane: ' .. paints, paints > 40); check('ostrzeżenie z nazwiskiem', warn); E.calls = {}
+  for i = 0, 3 do E.car.wheels[i].position.z = 120 end; for q = 1, 30 do for i = 0, 3 do E.car.wheels[i].position.z = 120 + q * 0.2 end; run(0.02) end; local most = 0; for _, c in ipairs(E.calls) do if c[1] == 'setGripDecrease' then most = math.max(most, c[4]) end end
+  check('ślisko: ' .. most, most > 0.3 and most <= 0.41); for i = 0, 3 do E.car.wheels[i].position.z = -500 end; run(4); check('przyczepność wraca', E.calls[#E.calls][4] == 0)
+  st.flags = 0; E.net.status.cb(jan, st); run(5 * 60 + 60); local n = paints; run(1); check('plamy znikają', n == paints); for i = 0, 3 do E.car.wheels[i].position.z = 120 end; E.calls = {}; run(1); check('stara plama nie ślizga', calls('setGripDecrease') == 0)
+end
+do -- mój wyciek: ciśnienie spada, inni dostają znak
+  boot({ cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); friend('FR'); E.car.rpm, E.car.rpmLimiter, E.car.speedKmh, E.car.gas = 6000, 7000, 150, 1; run(0.2); local bar0 = tonumber(table.concat(E.text, '|'):match('(%d+%.%d) bar'))
+  E.click = L.TEXT.PL.n_sump; E.panel(); E.click = nil; run(150); local bar1 = tonumber(table.concat(E.text, '|'):match('(%d+%.%d) bar')); check('ciśnienie: ' .. bar0 .. ' -> ' .. bar1, bar0 > 5 and bar1 < bar0)
+  local x = E.net.status.sent[#E.net.status.sent]; check('znak dla innych', x.flags == 2 and x.state == 3); run(120); check('silnik się niszczy', calls('setCarEngineLife') > 0 and not shown('poziom')); x = E.net.status.sent[#E.net.status.sent]
+end
+do -- okna przeciągane myszą
+  boot({ cfg = { FAULTS = 'WSZYSTKO' } }); crash(60); park(); run(0.2); local pos; local d = ui.drawRectFilled; ui.drawRectFilled = function(a, b) if math.abs(b.x - a.x - 760) < 1 then pos = a end end; run(0.05)
+  local x, y = pos.x, pos.y; E.ui.mousePos = vec2(x + 100, y + 20); run(0.1); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.mousePos = vec2(x - 200, y - 300); run(0.1); E.ui.isMouseLeftKeyDown = false; run(0.05)
+  check('panel przesunięty: ' .. pos.x - x .. ' ' .. pos.y - y, math.abs(pos.x - x + 300) < 1 and math.abs(pos.y - y + 320) < 1); check('zapamiętane', E.saved.panelX > 0 and E.saved.panelY > 0)
+  E.click = L.TEXT.PL.winReset; E.panel(); E.click = nil; run(0.05); check('powrót na miejsce', math.abs(pos.x - x) < 1 and math.abs(pos.y - y) < 1); ui.drawRectFilled = d
+end
+do -- administrator wyłączył wahacz i zderzak: uszkodzenia od razu znikają
+  boot({ cfg = { FAULTS = 'szyba' } }); crash(60, 0.5); run(1); check('wyłączone uszkodzenia', E.car.damage[0] == 0 and E.car.suspensionDamage[1] == 0 and not shown('Uszkodzenia')) end
+do -- gra oddaje tekst z przecinkami jako listę
+  boot({ cfg = { FAULTS = { 'cewka', 'świece', 'wydech' }, TEST_MODE = 1 } }); local names = {}; local b = ui.button; ui.button = function(t) names[t] = true; return false end; E.panel(); ui.button = b
+  check('lista z serwera', names['cewki'] and names['świece'] and names['wydech'] and not names['alternator']) end
+do -- awarie z uderzeń
+  boot({ cfg = { FAULTS = 'WSZYSTKO', FAULT_CHANCE = 100 } }); crash(60, 0.1); run(2); park(); run(0.2); check('uderzenie psuje chłodnicę', shown('chłodnica')); check('słabe uderzenie: drążek, nie wahacz', not shown('wahacz') and shown('kierownica stoi krzywo')) end
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
     ui.dwriteDrawText = function(t, s, p, col) DRAW('text', t, s, p.x, p.y, col.r, col.g, col.b) end

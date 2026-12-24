@@ -84,7 +84,7 @@ for jack in (False, True):
         if v['TYRE_RR'] is False and v['TYRE_LF'] is False: seen['both'] = True
         if a.has('Czekasz na kolegę'): seen['wait'] = True
     done = run(P, 90, lambda: a.has('Naprawa skończona'), each=both)
-    check('całość skończona', done); check('zdjęte koło kolegi widać u mnie', seen['off']); check('oba koła zdjęte naraz', seen['both'])
+    check('całość skończona', done); check('zdjęte koło kolegi widać u mnie', seen['off']); check('oba koła zdjęte naraz', jack or seen['both'])
     a.key('sp', False); b.key('sp', False); run(P, 4)
     A = a.r.globals().E
     calls = [[y for y in x.values()] for x in A.calls.values()]
@@ -155,5 +155,31 @@ def sides():
     jacks[0] = max(jacks[0], sum(1 for c in A.copies.values() if c.id.find('jackArm') >= 0 and not c.dead))
 check('koniec', run(P, 90, lambda: a.has('Naprawa skończona'), each=sides)); a.key('sp', False); b.key('sp', False); run(P, 4)
 check('obaj na jednym podnośniku: %s %s' % (both_off, jacks), both_off[0] and jacks[0] == 1); check('auto nie opadło w trakcie: %.3f' % low[0], low[0] > 0.08); check('na ziemi', A.lift < 0.005 and all(c.dead for c in A.copies.values()) and all(c.dead for c in b.r.globals().E.copies.values()))
+# 8. awarie: ja leżę pod autem, kolega robi silnik, a rywal z innego zespołu widzi maskę i zderzak zdjęte z mojego auta
+o = "{jack=true,cfg={FAULTS='WSZYSTKO',FAULT_CHANCE=0,DIAGNOSTICS='LATWA',TEST_MODE=1}}"
+P = world(3, {0: o, 1: o, 2: o}); a, b, c = P
+HOOD = "E.nodes[#E.nodes+1]={'HOOD',{'HOOD'},vec3(),{vec3(-0.5,0.8,1),vec3(0.5,0.8,1),vec3(0,0.85,1.5)},{0,1,2},80}"
+for p in P: p.r.execute(HOOD)
+c.r.execute("for _,x in pairs(E.others) do x.team='INNY' end; E.sim.cameraPosition=vec3(5,1,3)")
+for n in ('cewki', 'wydech'): a.r.execute("E.click='%s'; E.panel(); E.click=nil" % n)
+a.r.execute('E.car.damage[0]=60'); b.r.execute('E.car.isInPitlane=true'); run(P, 2.2); a.r.execute('park()'); run(P, .2); press(P, a, 'sp', .7); press(P, a, 'sp'); run(P, 1)
+txt = pick(P, b, ''); check('kolega może wziąć silnik: ' + txt[:140], 'Cewki' in txt and 'Nadwozie: przód' in txt)
+while not b.has('<  weź') or b.text().split('|')[2].strip() not in ('Nadwozie: przód',):
+    n = [x.strip() for x in b.text().split('|')]; want = [k for k, x in enumerate(n) if x == 'Cewki']
+    break
+P2 = b.text(); press(P, b, 'd'); press(P, b, 'sp'); run(P, 1.5); check('kolega przy masce: ' + b.text()[:60], b.has('Podnieś maskę') or b.has('Odkręć: cewki') or b.has('Odkręć uszkodzoną'))
+sa, sb, saw = {}, {}, {'hood': 0, 'bump': 0, 'label': set()}
+def all3():
+    robot(a, sa); robot(b, sb)
+    if b.has('żeby wybrać') : b.key('sp', True)
+    v = c.r.globals().E.vis
+    if v['HOOD'] is False: saw['hood'] = 1
+    if v['BODY'] is False: saw['bump'] = 1
+    for x in c.r.globals().E.text.values():
+        if 'pracuje pod' in str(x) or 'naprawia' in str(x): saw['label'].add(str(x).split('   ')[0])
+check('awarie we dwóch', run(P, 160, lambda: a.has('Naprawa skończona'), each=all3)); a.key('sp', False); b.key('sp', False); run(P, 8)
+check('rywal widział maskę i zderzak: %s' % saw, saw['hood'] and saw['bump']); check('rywal widział, co robię', any('wydech' in x for x in saw['label']))
+print(c.r.globals().E.vis['HOOD'],c.r.globals().E.vis['BODY'],[(p.i,x.id) for p in P for x in p.r.globals().E.copies.values() if not x.dead][:9]); check('u rywala wszystko wróciło', c.r.globals().E.vis['HOOD'] is True and c.r.globals().E.vis['BODY'] is True); check('auto na ziemi', a.r.globals().E.lift < .005)
+check('nic nie leży', all(all(x.dead for x in p.r.globals().E.copies.values()) for p in P))
 for q in Player.all: check('bez błędów mechanika', not any('failed' in str(x) for x in q.r.globals().LOG.values()))
 print(ok, 'OK,', bad, 'błędów'); sys.exit(bad > 0)

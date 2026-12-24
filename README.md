@@ -1,4 +1,4 @@
-# FR Pit Repair 0.11.0 (wersja testowa)
+# FR Pit Repair 0.12.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -14,6 +14,7 @@ SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main
 [FR_PIT_REPAIR]
 LANGUAGE = PL
 DIFFICULTY = NORMALNY
+FAULTS = WSZYSTKO
 TEST_MODE = 1
 ```
 
@@ -42,12 +43,58 @@ Poziom wybiera administrator w `DIFFICULTY`, więc na całym serwerze jest taki 
 |---|---|---|---|---|
 | Dobry moment | 90-135 Nm, klucz sam puszcza | 100-130 Nm | 104-122 Nm | 105-121 Nm |
 | Zielone pole i „PUŚĆ” | tak | tak | tak | nie, widać tylko liczbę Nm |
-| Pompnięcia podnośnika | 4 | 6 | 8 | 11 |
 | Wybór następnej śruby | sam przeskakuje | sam przeskakuje | wybiera kierowca | wybiera kierowca |
 | Koło dokręcane na krzyż | nie | nie | tak, z podpowiedzią | tak, bez podpowiedzi |
-| Śruby zderzaka, wahacza, spojlera i mocowanie szyby | przytrzymanie | przytrzymanie | z momentem, zła do poprawy | z momentem, zła do poprawy |
+| Śruby części | przytrzymanie | przytrzymanie | z momentem, zła do poprawy | z momentem, zła do poprawy |
+| Klej szyby | przytrzymanie | przytrzymanie | puść na końcu krawędzi | puść na końcu krawędzi |
+| Zbieżność, ile może zostać | 0,8 mm, sama staje | 0,6 mm | 0,4 mm | 0,3 mm, bez zielonego pola |
 
 Śruba koła dokręcona obok poprzedniej, a nie po drugiej stronie, liczy się jak źle dokręcona. Dotyczy to kół z co najmniej czterema śrubami. Każdy poziom ma osobną tabelę najszybszych napraw.
+
+## Awarie
+
+`FAULTS` przyjmuje `PROSTE`, `SREDNIE`, `WSZYSTKO` albo listę nazw po przecinku. Minus wyłącza jedną rzecz, np. `FAULTS = WSZYSTKO, -skrzynia`.
+
+| Nazwa | Poziom | Skutek na torze | Gdzie się naprawia |
+|---|---|---|---|
+| `zderzak`, `wahacz`, `silnik`, `skrzydlo`, `szyba` | proste | jak dotąd | |
+| `cewka` | średnie | silnik przerywa, wyraźnie mniej mocy | pod maską |
+| `swiece` | średnie | silnik przerywa rzadziej, trochę mniej mocy | pod maską, pod cewkami |
+| `filtr` | średnie | mniej mocy | pod maską |
+| `chlodnica` | średnie | woda się grzeje, potem spada moc i niszczy się silnik | pod maską |
+| `drazek` | średnie | kierownica krzywo, auto ściąga | przy zdjętym kole, potem zbieżność |
+| `kapec` | średnie | powoli schodzi powietrze, po kilku minutach opona pęka | nowa opona |
+| `turbo` | wszystko | duża strata mocy (tylko auta z turbo) | pod maską |
+| `pompa` | wszystko | silnik gaśnie na pełnym gazie | pod maską |
+| `alternator` | wszystko | spada napięcie, gasną światła, w końcu silnik przerywa | pod maską |
+| `wydech` | wszystko | bardzo głośno, trochę mniej mocy | od spodu, w bolidzie z góry |
+| `wyciek` | wszystko | spada ciśnienie oleju, za autem zostają śliskie plamy | od spodu, potem dolewka |
+| `skrzynia` | wszystko | biegi się blokują | od spodu |
+| `hamulec` | wszystko | ściąga i słabiej hamuje | przy zdjętym kole |
+| `lozysko` | wszystko | huczy koło, mniej przyczepności | przy zdjętym kole |
+| `swiatla`, `wycieraczki`, `drs` | wszystko | nie działają | przy aucie |
+
+Olej cieknie tylko po mocnym uderzeniu. Lekki kontakt kołem może skrzywić sam drążek, mocniejszy także wahacz.
+
+### Diagnostyka
+
+- `LATWA`: lista od razu mówi, co się zepsuło.
+- `KOMPUTER`: widać objaw. Podłączasz komputer, a on wskazuje układ (np. zapłon). Potem sprawdzasz części albo od razu wymieniasz.
+- `TRUDNA`: widać tylko objaw i części, które mogą być zepsute. Zła decyzja kosztuje czas, a objaw zostaje.
+
+Stan części w procentach widać po sprawdzeniu i po wyjęciu starej. Usterki kół (drążek, hamulec, łożysko) znajduje się, oglądając koła. To, co widać lub słychać (wydech, wyciek, chłodnica, skrzynia, światła), jest nazwane od razu.
+
+### Zbieżność
+
+Ustawia się ją po wymianie drążka, gdy auto stoi już na kołach. Skręcasz drążek w jedną albo drugą stronę, aż wskaźnik wejdzie w zielone pole, i blokujesz nakrętką. Po wymianie wahacza nie trzeba tego robić.
+
+### Olej na torze
+
+Plamę rysuje u siebie każdy gracz za autem, z którego cieknie. Kto dołączy później, zobaczy tylko nowe plamy. Poziom oleju widać wyłącznie na bagnecie podczas dolewania, a na wskaźniku jest ciśnienie.
+
+## Okna
+
+Panel z instrukcją, listę prac i wskaźniki przeciągasz myszą, gdy auto stoi (listę prac za górny pasek). W **FR Pit Repair: sterowanie** jest rozmiar, włączenie wskaźników i powrót na domyślne miejsca, a w VR odległość i wysokość.
 
 ## Mechanik i śruby
 
@@ -107,6 +154,17 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | Klucz | Domyślnie | Opis |
 |---|---|---|
 | `LANGUAGE` | `EN` | `EN` albo `PL` |
+| `FAULTS` | `PROSTE` | jakie awarie mogą wystąpić, patrz „Awarie” |
+| `FAULTS_FROM` | `BLEDY` | `BLEDY` = z uderzeń i przekręcania silnika, `LOSOWE` = same z siebie, `OBA` |
+| `FAULT_CHANCE` | `1` | mnożnik szansy na awarię po uderzeniu, `0.5` = o połowę rzadziej |
+| `FAULT_MINUTES` | `25` | przy losowych: średnio co ile minut jazdy coś się psuje |
+| `DIAGNOSTICS` | `KOMPUTER` | `LATWA`, `KOMPUTER` albo `TRUDNA`, patrz „Diagnostyka” |
+| `GAUGES` | `1` | `1` = okno z ciśnieniem oleju, temperaturą wody i paliwem |
+| `OIL_SLIP` | `40` | ile procent przyczepności zabiera plama oleju |
+| `OIL_MINUTES` | `5` | po ilu minutach plama znika |
+| `OIL_EMPTY_MIN` | `4` | po ilu minutach jazdy z wyciekiem kończy się olej |
+| `OIL_WARNING` | `1` | `1` = ostrzeżenie przed plamą z nazwiskiem kierowcy, z którego auta cieknie |
+| `HOOD_PART` | lista nazw | nazwy maski w modelu auta, gdy nie da się jej znaleźć po kształcie |
 | `DIFFICULTY` | `NORMALNY` | poziom trudności: `LATWY`, `NORMALNY`, `TRUDNY`, `EKSPERT` |
 | `NUTS` | `5` | nakrętki na koło, gdy nie da się ich odczytać z modelu auta, `1` = centralna |
 | `NUTS_CARS` | puste | liczba śrub dla wybranych aut, np. `ks_porsche*:5, rss_gt*:1` |
@@ -123,7 +181,9 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `WHEEL_LOSS_M` | `1500` | po ilu metrach |
 | `FRONT_PART`, `REAR_PART` | lista nazw | nazwy zderzaków w modelu auta |
 | `USE_JACK` | `1` | `1` = koło można zdjąć dopiero po podniesieniu auta |
-| `JACK_PUMPS` | `6` | ile razy trzeba pompnąć na poziomie normalnym (łatwy 4, trudny 8, ekspert 11) |
+| `JACK_PUMPS` | `2` | ile razy trzeba pompnąć do wymiany kół (na każdym poziomie tyle samo) |
+| `JACK_PUMPS_HIGH` | `4` | ile razy, gdy auto musi być wyżej, np. do wydechu |
+| `JACK_HIGH_M` | `0.2` | na ile metrów unosi się auto do pracy od spodu |
 | `JACK_LIFT_M` | `0.1` | na ile metrów unosi się auto |
 | `CUT_BUMPERS` | `1` | `1` = zderzak wtopiony w karoserię jest wycinany z modelu |
 | `FRONT_CUT_M` | `0` | wysokość cięcia przodu w metrach od ziemi, `0` = skrypt dobiera ją do auta |
@@ -140,7 +200,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `SHOW_OTHERS` | `1` | `1` = inni widzą i słyszą naprawę |
 | `CHAT` | `1` | `1` = podsumowanie naprawy na czacie |
 | `RECORDS` | `1` | `1` = tabela najszybszych napraw |
-| `RECORDS_SEASON` | `1` | zmień numer, żeby zacząć tabelę od zera |
+| `RECORDS_SEASON` | `2` | zmień numer, żeby zacząć tabelę od zera |
 | `RECORDS_URL` | adres strony | strona z tabelą, puste = tabela tylko w grze |
 | `SOUNDS` | `1` | `1` = dźwięki |
 | `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne w panelu sterowania |
@@ -149,7 +209,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.11.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.12.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -183,18 +243,26 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] W bolidzie nos schodzi razem ze skrzydłem, a tylne skrzydło w całości.
 - [ ] `DIFFICULTY = TRUDNY`: po każdej śrubie trzeba wybrać następną, a koło dokręca się na krzyż.
 - [ ] `DIFFICULTY = EKSPERT`: przy dokręcaniu widać tylko liczbę Nm.
+- [ ] `TEST_MODE = 1` i `FAULTS = WSZYSTKO`: w panelu sterowania przyciskiem wywołujesz każdą awarię po kolei.
+- [ ] Cewka: silnik naprawdę przerywa, a turbo i filtr odbierają odczuwalnie dużo mocy.
+- [ ] Maska się otwiera, a pod nią widać silnik.
+- [ ] Wydech: auto wysoko w górze (4 pompnięcia), mechanik leży pod autem, na torze jest głośno także u innych.
+- [ ] Wyciek: plamy widać na asfalcie, a auto z tyłu się na nich ślizga.
 
 ## Znane ograniczenia
 
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
-- Inni kierowcy widzą brak koła, ale nie widzą zdjętych zderzaków ani części leżących obok auta.
+- Inni widzą zdjęte koła, zderzaki, spojler, szybę i maskę, ale tylko z bliska i gdy sami stoją albo są w alei serwisowej (wycinanie części z modelu na chwilę zatrzymuje obraz). Drobnych części z silnika nie widzą.
+- Funkcje gry od awarii (strata mocy, przerywanie, blokada biegów, światła, DRS) są sprawdzone tylko na symulacji. Siła straty mocy może wymagać poprawki.
+- Wydech, miska olejowa, drążek, tarcza hamulcowa i części silnika to proste kształty rysowane przez skrypt.
 - Zawieszenie naprawiane jest osobno dla każdego koła. Gdy gra tego nie przyjmie, skrypt przywraca całe auto, a potem oddaje paliwo, zużycie opon i nienaprawione uszkodzenia.
 - Szybę można wymienić tylko w autach, których model ma pęknięcia przedniej szyby (np. MX-5, AMG GT3, RSS Shadow V8; Supercars Gen3 i stock cary ich nie mają).
 - Opis CSP mówi, że położenie dłoni w VR jest dokładne tylko na sprzęcie Oculus. Na innych goglach wybieraj śruby wzrokiem.
 
 ## Zmiany
 
+- **0.12.0**: 17 nowych awarii wybieranych przez administratora (`FAULTS`), diagnostyka, otwierana maska i silnik, praca pod autem, wyciek oleju ze śliskimi plamami, głośny wydech, wskaźniki i okna do przesuwania; szyba na klej zamiast momentu; centralna nakrętka pistoletem ok. 500 Nm; sworzeń wahacza; drążek i zbieżność; podnośnik 2 pompnięcia do kół, 4 do pracy od spodu; inni widzą zdjęty zderzak, spojler, szybę i otwartą maskę; listy po przecinku w ustawieniach działają (gra oddawała tylko pierwszą pozycję).
 - **0.11.0**: cztery poziomy trudności wybierane przez administratora (`DIFFICULTY`), każdy z osobną tabelą najszybszych napraw.
 - **0.10.0**: bolidy: nos schodzi w całości razem z przednim skrzydłem, śruby są na łączeniu nosa z kadłubem; tylne skrzydło z płytami bocznymi wymienia się osobno (sprawdzone na modelach sześciu bolidów).
 - **0.9.0**: podnośnik unosi całą stronę auta, więc przy dwóch kołach po tej samej stronie podnosi się raz, a przy czterech dwa razy; kolega bierze drugie koło podniesionej strony bez pompowania; po przerwaniu między kołami skrypt każe opuścić auto; do tabeli liczy się czas pracy przy kole, bez podnoszenia i opuszczania.
