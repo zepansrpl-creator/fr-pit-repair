@@ -181,5 +181,15 @@ check('awarie we dwóch', run(P, 160, lambda: a.has('Naprawa skończona'), each=
 check('rywal widział maskę i zderzak: %s' % saw, saw['hood'] and saw['bump']); check('rywal widział, co robię', any('wydech' in x for x in saw['label']))
 print(c.r.globals().E.vis['HOOD'],c.r.globals().E.vis['BODY'],[(p.i,x.id) for p in P for x in p.r.globals().E.copies.values() if not x.dead][:9]); check('u rywala wszystko wróciło', c.r.globals().E.vis['HOOD'] is True and c.r.globals().E.vis['BODY'] is True); check('auto na ziemi', a.r.globals().E.lift < .005)
 check('nic nie leży', all(all(x.dead for x in p.r.globals().E.copies.values()) for p in P))
+# 9. wspólny plan awarii: wszyscy dostają to samo na tym samym okrążeniu, także ten, kto dołączy później
+o = "{cfg={FAULTS='WSZYSTKO',FAULTS_FROM='LOSOWE',FAULT_LAPS=4,DIAGNOSTICS='LATWA'}}"
+P = world(3, {0: o, 1: o, 2: o}); a, b, c = P
+for k, p in enumerate(P): p.r.execute('math.randomseed(%d); E.car.rpm,E.car.speedKmh,E.car.speedMs,E.car.gear,E.car.lapCount,E.car.splinePosition=6000,150,42,3,0,0.5' % (k * 77 + 5)); p.got = []
+run(P, 30, cut=(2,)); run(P, 30)
+for lap in range(1, 24):
+    for p in P: p.r.execute('E.car.lapCount,E.car.splinePosition=%d,0.94' % lap)
+    before = [len(p.r.globals().LOG) for p in P]; run(P, .1)
+    for p, n in zip(P, before): p.got += [(lap, str(p.r.globals().LOG[q]).split('fault: ')[1]) for q in range(n + 1, len(p.r.globals().LOG) + 1) if 'fault: ' in str(p.r.globals().LOG[q])]
+check('ten sam plan: %s' % a.got, len(a.got) >= 3 and a.got == b.got == c.got)
 for q in Player.all: check('bez błędów mechanika', not any('failed' in str(x) for x in q.r.globals().LOG.values()))
 print(ok, 'OK,', bad, 'błędów'); sys.exit(bad > 0)

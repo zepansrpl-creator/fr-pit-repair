@@ -1,4 +1,4 @@
-# FR Pit Repair 0.13.0 (wersja testowa)
+# FR Pit Repair 0.14.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -78,6 +78,16 @@ Poziom wybiera administrator w `DIFFICULTY`, więc na całym serwerze jest taki 
 | `swiatla`, `wycieraczki`, `drs` | wszystko | nie działają | przy aucie |
 
 Olej cieknie tylko po mocnym uderzeniu. Lekki kontakt kołem może skrzywić sam drążek, mocniejszy także wahacz.
+
+### Sprawiedliwe awarie
+
+- **Same z siebie:** `FAULT_LAPS = 10` oznacza awarię średnio co 10 okrążeń (odstęp waha się o 25%). Wszyscy mają wspólny plan, który gry uzgadniają między sobą. Kto dołączy później, przejmuje plan reszty.
+  - `TA_SAMA`: każdy dostaje tę samą awarię na tym samym swoim okrążeniu i w tym samym miejscu toru. Turbo, DRS i wycieraczek w planie nie ma, bo nie każde auto je ma.
+  - `PODOBNA`: ten sam moment, ale awarie różne, z czasem naprawy różniącym się najwyżej o 25% (przy krótkich naprawach o 2,5 s).
+  - `BRAK`: każdy losuje sam.
+- **Z uderzeń:** taka sama siła uderzenia daje podobny łączny czas naprawy. Losowe jest tylko to, co się zepsuło.
+- Na pierwszym okrążeniu i na dwóch ostatnich (gdy wyścig ma ustaloną liczbę okrążeń) nic nie psuje się samo.
+- Wyrównany jest czas samej naprawy. Uszkodzenia nadwozia i zawieszenia liczy gra, a pomyłki w diagnostyce kosztują tyle, ile kosztują.
 
 ### Diagnostyka
 
@@ -160,7 +170,10 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `FAULTS` | `PROSTE` | jakie awarie mogą wystąpić, patrz „Awarie” |
 | `FAULTS_FROM` | `BLEDY` | `BLEDY` = z uderzeń i przekręcania silnika, `LOSOWE` = same z siebie, `OBA` |
 | `FAULT_CHANCE` | `1` | mnożnik szansy na awarię po uderzeniu, `0.5` = o połowę rzadziej |
-| `FAULT_MINUTES` | `25` | przy losowych: średnio co ile minut jazdy coś się psuje |
+| `FAULT_LAPS` | `0` | awaria sama z siebie średnio co tyle okrążeń, np. `10`; `0` = wyłączone (przy `LOSOWE` i `OBA` wtedy co 10) |
+| `FAULT_MINUTES` | `0` | to samo w minutach jazdy; gdy większe od 0, zastępuje okrążenia |
+| `FAULT_FAIR` | `TA_SAMA` | `TA_SAMA`, `PODOBNA` albo `BRAK`, patrz „Sprawiedliwe awarie” |
+| `FAULT_MAX_SECS` | `90` | uderzenia nie dołożą awarii ponad tyle sekund łącznej naprawy |
 | `DIAGNOSTICS` | `KOMPUTER` | `LATWA`, `KOMPUTER` albo `TRUDNA`, patrz „Diagnostyka” |
 | `GAUGES` | `1` | `1` = okno z ciśnieniem oleju, temperaturą wody i paliwem |
 | `OIL_SLIP` | `40` | ile procent przyczepności zabiera plama oleju |
@@ -212,7 +225,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.13.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -266,6 +279,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.14.0**: częstotliwość awarii w okrążeniach (`FAULT_LAPS`) albo minutach; sprawiedliwe awarie (`FAULT_FAIR`) i limit łącznej naprawy; błąd przy jednym mechaniku nie wyłącza pozostałych, skrypt próbuje ponownie, a gdy modelu z gry nie da się użyć, rysuje prostą postać; powód widać w oknie sterowania; ponawianie prób przejęcia kamery.
 - **0.13.0**: trzy usterki skrzyni zamiast losowej blokady: zacięcie na jednym biegu, bieg, który nie wchodzi, i wyskakujący bieg; każda narasta i ma osobną nazwę w `FAULTS`.
 - **0.12.0**: 17 nowych awarii wybieranych przez administratora (`FAULTS`), diagnostyka, otwierana maska i silnik, praca pod autem, wyciek oleju ze śliskimi plamami, głośny wydech, wskaźniki i okna do przesuwania; szyba na klej zamiast momentu; centralna nakrętka pistoletem ok. 500 Nm; sworzeń wahacza; drążek i zbieżność; podnośnik 2 pompnięcia do kół, 4 do pracy od spodu; inni widzą zdjęty zderzak, spojler, szybę i otwartą maskę; listy po przecinku w ustawieniach działają (gra oddawała tylko pierwszą pozycję).
 - **0.11.0**: cztery poziomy trudności wybierane przez administratora (`DIFFICULTY`), każdy z osobną tabelą najszybszych napraw.

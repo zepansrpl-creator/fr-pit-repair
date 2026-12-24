@@ -524,7 +524,11 @@ do
   local m, far = wrench.m:transformVector(vec3(0, 1, 0)), 0; run(0.2, function() far = math.max(far, wrench.m:transformVector(vec3(0, 1, 0)):distance(m)) end); check('klucz się rusza', far > 0.05)
   E.keys.sp = nil; run(0.1); E.release(); local left = 0; for _, c in ipairs(E.crew) do if not c.dead then left = left + 1 end end; check('mechanik posprzątany', left == 0)
 end
-boot({ nocrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('bez modelu naprawa działa', shown('Odkręć nakrętki')); check('bez modelu nie ma narzędzi', (function() for _, c in ipairs(E.crew) do if not c.dead then return false end end return true end)())
+boot({ nocrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('bez modelu naprawa działa', shown('Odkręć nakrętki')); run(12); do local body, tools = 0, 0; for _, c in ipairs(E.crew) do if not c.dead then if c.id:find('crewBody') then body = body + 1 elseif c.id:find('wrench') or c.id:find('torque') then tools = tools + 1 end end end
+  check('zastępcza postać i narzędzia: ' .. body .. ' ' .. tools, body >= 15 and tools > 0); local a, b; for _, c in ipairs(E.crew) do if not c.dead and c.id:find('crewBody') then a = a or c end end; b = a.m:transformPoint(vec3()); check('stoi przy aucie', math.abs(b.x) < 3 and math.abs(b.z) < 4 and b.y > 0.2 and b.y < 1.6) end
+do local said = {}; ui.text, ui.textWrapped = function(t) said[t] = true end, function(t) said[t] = true end; E.panel(); local ok; for t in pairs(said) do if t:find('Model mechanika z gry nie działa: no file', 1, true) then ok = true end end; check('powód w oknie sterowania', ok) end
+seen = robot(function(v) E.keys.sp = v end); run(3); do local left = 0; for _, c in ipairs(E.crew) do if not c.dead then left = left + 1 end end; check('postać znika po naprawie', left == 0) end
+do boot(); local grab, tries = ac.grabCamera, 0; ac.grabCamera = function(...) tries = tries + 1; if tries < 3 then return nil, 'busy' end return grab(...) end; crash(60); park(); key(1, 0.7); key(1, 0.05); run(5); check('kamera: ponawia', tries == 3 and E.cam ~= nil) end
 boot({ cfg = { MECHANIC = 0 } }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('mechanik wyłączony', #E.crew == 0 and shown('Odkręć nakrętki'))
 -- mechanik przy aucie innego gracza stoi przy tamtym aucie
 boot(); do
@@ -728,6 +732,25 @@ for _, lv in ipairs({ 'LATWY', 'TRUDNY', 'EKSPERT' }) do for _, open in ipairs({
   local ok = fix({ faults = { 'coil', 'plugs', 'radiator', 'sump', 'exhaust', 'rod', 'brake' }, level = lv, open = open, time = 600 }); check('dużo naraz: ' .. lv .. (open and ' bolid' or ''), ok); check('nic nie zostało: ' .. lv, broken().cut == 0)
 end end
 do local ok = fix({ faults = { 'bearing', 'rod' }, diag = 'TRUDNA' }); check('oględziny kół', ok and broken().steer == 0) end
+do -- sprawiedliwe awarie: ta sama częstotliwość i podobny czas naprawy
+  local function conf(t) return L.readConfig(function(k, d) if t[k] ~= nil then return t[k] end return d end) end
+  local c = conf({ FAULTS = 'WSZYSTKO', FAULT_LAPS = 8 }); check('okrążenia włączają awarie', c.byLuck and c.byHits and c.FAULT_FAIR == 'SAME'); check('domyślnie wyłączone', not conf({ FAULTS = 'WSZYSTKO' }).byLuck); check('LOSOWE bez liczby', conf({ FAULTS_FROM = 'LOSOWE' }).FAULT_LAPS == 10); check('nazwy', conf({ FAULT_FAIR = 'podobna' }).FAULT_FAIR == 'SIMILAR' and conf({ FAULT_FAIR = 'brak' }).FAULT_FAIR == 'OFF')
+  local a, b = L.schedule(12345, c, 40), L.schedule(12345, c, 40); local same, gap, odd = #a == 40, 0, false
+  for n = 1, 40 do same = same and a[n].id == b[n].id and a[n].at == b[n].at and a[n].wheel == b[n].wheel and a[n].kind == b[n].kind; if n > 1 then gap = gap + a[n].at - a[n - 1].at; odd = odd or a[n].id == a[n - 1].id or a[n].at - a[n - 1].at < 5 or a[n].at - a[n - 1].at > 11 end; odd = odd or a[n].id == 'turbo' or a[n].id == 'drs' end
+  check('ten sam plan u każdego', same); check(string.format('średnio co 8 okrążeń: %.2f', gap / 39), math.abs(gap / 39 - 8) < 0.7 and not odd and a[1].at > 1); check('inny seed, inny plan', L.schedule(777, c, 3)[1].at ~= a[1].at)
+  local every = L.schedule(5, conf({ FAULTS = 'WSZYSTKO', FAULT_LAPS = 1 }), 20); local up = every[1].at >= 1; for n = 2, 20 do up = up and every[n].at > every[n - 1].at end; check('co okrążenie', up); for _, x in ipairs(L.schedule(9, c, 40, 30)) do check('nie na końcu wyścigu', x.at <= 28) end
+  local secs = function(id) return L.repairSecs(id, c) end; local all = function() return true end
+  for _, id in ipairs({ 'coil', 'sump', 'rod', 'lights', 'gearbox' }) do for u = 0, 9 do local x = L.similar(id, all, secs, u / 10); check('podobny czas: ' .. id .. ' ' .. x, math.abs(secs(x) - secs(id)) <= math.max(2.5, secs(id) * 0.25) + 0.01) end end
+  -- to samo uderzenie u stu kierowców: łączny czas naprawy różni się niewiele
+  for _, ev in ipairs({ { zone = 0, hit = 60 }, { zone = 1, hit = 60 }, { zone = 0, hit = 35 }, { wheel = 1, bend = 0.4 }, { engine = 120 } }) do local lo, hi = 999, 0
+    for k = 1, 100 do local t = 0; for _, x in ipairs(L.fairHit(ev, all, 1, L.rng(k * 991), secs, 90)) do t = t + secs(x[1]) end; lo, hi = math.min(lo, t), math.max(hi, t) end
+    check(string.format('uderzenie %s %s: %.0f-%.0f s', tostring(ev.zone or ev.wheel and 'koło' or 'silnik'), tostring(ev.hit or ev.bend or ev.engine), lo, hi), lo > 0 and hi - lo <= 14) end
+  local t = 0; for _, x in ipairs(L.fairHit({ zone = 0, hit = 90 }, all, 5, L.rng(3), secs, 20)) do t = t + secs(x[1]) end; check('limit łączny', t <= 20 and t > 0)
+  -- w grze: awaria przychodzi na swoim okrążeniu
+  boot({ cfg = { FAULTS = 'WSZYSTKO', FAULTS_FROM = 'LOSOWE', FAULT_LAPS = 3, DIAGNOSTICS = 'LATWA' } }); E.car.rpm, E.car.speedKmh, E.car.speedMs, E.car.gear, E.car.lapCount, E.car.splinePosition = 6000, 150, 42, 3, 0, 0; local got = {}
+  run(160, function() E.car.splinePosition = E.car.splinePosition + 0.004; if E.car.splinePosition >= 1 then E.car.splinePosition = 0; E.car.lapCount = E.car.lapCount + 1 end; local x = table.concat(E.text, '|'):match('Uszkodzenia: [^|]+'); if x and x ~= got.x then got.x = x; got[#got + 1] = E.car.lapCount end end)
+  check('awarie co kilka okrążeń: ' .. table.concat(got, ' '), #got >= 5 and #got <= 14 and got[1] >= 1 and got[1] <= 5)
+end
 do -- skrzynia: trzy usterki
   local function on(t) local r = L.faultSet(t); return (r.stuck and 's' or '') .. (r.nogear and 'n' or '') .. (r.popout and 'p' or '') .. (r.gearbox and 'G' or '') end
   check('nazwy skrzyni', on('zacięcie') == 'sG' and on('bieg, wyskakuje') == 'npG' and on('skrzynia') == 'snpG' and on('WSZYSTKO') == 'snpG' and on('WSZYSTKO, -skrzynia') == '' and on('WSZYSTKO, -bieg') == 'spG' and on('SREDNIE') == '')
@@ -783,7 +806,7 @@ do -- gra oddaje tekst z przecinkami jako listę
   boot({ cfg = { FAULTS = { 'cewka', 'świece', 'wydech' }, TEST_MODE = 1 } }); local names = {}; local b = ui.button; ui.button = function(t) names[t] = true; return false end; E.panel(); ui.button = b
   check('lista z serwera', names['cewki'] and names['świece'] and names['wydech'] and not names['alternator']) end
 do -- awarie z uderzeń
-  boot({ cfg = { FAULTS = 'WSZYSTKO', FAULT_CHANCE = 100 } }); crash(60, 0.1); run(2); park(); run(0.2); check('uderzenie psuje chłodnicę', shown('chłodnica')); check('słabe uderzenie: drążek, nie wahacz', not shown('wahacz') and shown('kierownica stoi krzywo')) end
+  boot({ cfg = { FAULTS = 'chlodnica, drazek, wahacz' } }); crash(60, 0.1); run(2); park(); run(0.2); check('uderzenie psuje chłodnicę', shown('chłodnica')); check('słabe uderzenie: drążek, nie wahacz', not shown('wahacz') and shown('kierownica stoi krzywo')) end
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
     ui.dwriteDrawText = function(t, s, p, col) DRAW('text', t, s, p.x, p.y, col.r, col.g, col.b) end

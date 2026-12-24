@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.13.0'
+local VERSION = '0.14.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -18,7 +18,10 @@ L.DEFAULTS = {
   FAULTS = 'PROSTE',       -- jakie awarie mogą wystąpić: PROSTE, SREDNIE, WSZYSTKO albo lista nazw po przecinku; minus wyłącza, np. 'WSZYSTKO, -skrzynia'
   FAULTS_FROM = 'BLEDY',   -- skąd się biorą: BLEDY = z uderzeń i przekręcania silnika, LOSOWE = same z siebie, OBA
   FAULT_CHANCE = 1,        -- mnożnik szansy na awarię po uderzeniu (0.5 = o połowę rzadziej)
-  FAULT_MINUTES = 25,      -- LOSOWE: średnio co ile minut jazdy coś się psuje
+  FAULT_LAPS = 0,          -- awaria sama z siebie średnio co tyle okrążeń (0 = tylko gdy FAULTS_FROM na to pozwala, wtedy co 10)
+  FAULT_MINUTES = 0,       -- to samo w minutach jazdy; gdy większe od 0, liczą się minuty zamiast okrążeń
+  FAULT_FAIR = 'TA_SAMA',  -- TA_SAMA = wszyscy dostają tę samą awarię na tym samym okrążeniu, PODOBNA = różne, ale o podobnym czasie naprawy, BRAK = każdy losuje sam
+  FAULT_MAX_SECS = 90,     -- uderzenia nie dołożą awarii ponad tyle sekund łącznej naprawy
   DIAGNOSTICS = 'KOMPUTER', -- LATWA = od razu wiadomo co, KOMPUTER = wskazuje układ, TRUDNA = same objawy
   GAUGES = 1,              -- 1 = okno z ciśnieniem oleju, temperaturą wody i paliwem
   OIL_SLIP = 40,           -- ile procent przyczepności zabiera plama oleju (0 = nie jest ślisko)
@@ -161,6 +164,93 @@ function L.faultSet(text)
   return on
 end
 
+-- Sprawiedliwe awarie ---------------------------------------------------------------------------------------
+
+function L.rng(seed) -- te same liczby u wszystkich graczy
+  seed = math.floor(math.abs(seed)) % 2147483646 + 1
+  return function() seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646 end
+end
+
+-- Ile sekund zajmuje naprawa jednej awarii w zwykłym aucie (bez diagnostyki i pomyłek)
+function L.repairSecs(id, cfg)
+  local D = L.newDamage()
+  if L.FAULT[id].at == 'wheel' then D.wheel[1][id], D.wknown[1][id] = true, true else D.fault[id], D.known[id] = true, true end
+  if id == 'sump' then D.oil = 0.5 end
+  local plain = setmetatable({ NUTS = 5, OPEN = false }, { __index = cfg })
+  return L.estimate(L.buildSteps(D, plain, L.defaultPlan(D, plain, nil, nil, 0), nil, nil, 0), plain)
+end
+
+-- Wspólny plan awarii: { at = okrążenie z częścią (albo minuta), id, wheel, kind, r }. Ten sam seed = ten sam plan u każdego.
+-- Bez części, których mogą nie mieć wszystkie auta. last: numer ostatniego okrążenia wyścigu albo nil
+function L.schedule(seed, cfg, count, last)
+  local rnd, pool, kinds, r = L.rng(seed), {}, {}, {}
+  for _, f in ipairs(L.FAULTS) do if not f.game and cfg.on[f.id] and f.id ~= 'turbo' and f.id ~= 'drs' and f.id ~= 'wipers' then pool[#pool + 1] = f.id end end
+  for _, b in ipairs(L.BOX) do if cfg.on[b[1]] then kinds[#kinds + 1] = b[1] end end
+  if #pool == 0 then return r end
+  for _ = 1, 5 do rnd() end
+  local laps = cfg.FAULT_MINUTES <= 0
+  local every, at, before = laps and cfg.FAULT_LAPS or cfg.FAULT_MINUTES, 0, {}
+  for n = 1, count do
+    at = at + every * (0.75 + 0.5 * rnd())
+    local spot = 0.12 + 0.76 * rnd()
+    local when = laps and math.max(n, math.floor(at + 0.5)) + spot or at -- na pierwszym okrążeniu nic się nie psuje
+    if r[n - 1] and when <= r[n - 1].at then when = math.floor(r[n - 1].at) + 1 + spot end
+    local id
+    for _ = 1, 12 do -- nie dwa razy z rzędu to samo
+      id = pool[math.min(#pool, 1 + math.floor(rnd() * #pool))]
+      if not before[id] or n - before[id] > math.min(3, #pool - 1) then break end
+    end
+    before[id] = n
+    local x = { at = when, id = id, wheel = L.FAULT[id].at == 'wheel' and math.min(3, math.floor(rnd() * 4)) or nil, r = rnd(), kind = kinds[math.min(#kinds, 1 + math.floor(rnd() * #kinds))] }
+    if last and laps and when > last - 2 then break end -- na dwóch ostatnich okrążeniach nie byłoby już kiedy naprawić
+    r[n] = x
+  end
+  return r
+end
+
+-- Awaria o podobnym czasie naprawy (do 25% różnicy) z tych, które to auto może mieć
+function L.similar(id, can, secs, u)
+  local goal, list = secs(id), {}
+  for _, f in ipairs(L.FAULTS) do if not f.game and can(f.id) and math.abs(secs(f.id) - goal) <= math.max(2.5, goal * 0.25) then list[#list + 1] = f.id end end
+  return list[math.min(#list, 1 + math.floor(u * #list))] or id
+end
+
+-- Uderzenie bez szczęścia i pecha: ta sama siła daje tyle samo sekund naprawy, losowe jest tylko to, co się zepsuło
+-- room: ile sekund napraw jeszcze się mieści
+function L.fairHit(ev, can, chance, rnd, secs, room)
+  local r, list, budget = {}, nil, 0
+  if chance <= 0 then return r end
+  if ev.zone then
+    if ev.hit < 20 then return r end
+    budget = math.min(1, (ev.hit - 10) / 50) * 32 * chance
+    list = ({ [0] = { 'radiator', 'lights', 'coil', 'alternator', 'turbo', 'wipers', 'sump' }, { 'exhaust', 'drs', 'pump', 'gearbox', 'sump' }, { 'exhaust', 'sump' }, { 'exhaust', 'sump' } })[ev.zone]
+  elseif ev.wheel then
+    budget = math.min(1, 0.35 + ev.bend) * 48 * chance
+    list = { 'bearing', 'brake', 'puncture' }
+    if can('rod', ev.wheel) and secs('rod') <= room then r[1] = { 'rod', ev.wheel }; budget, room = budget - secs('rod'), room - secs('rod') end
+  elseif ev.engine then
+    if ev.engine < 100 then return r end
+    budget, list = 14 * math.min(2, chance), { 'plugs', 'coil', 'filter', 'pump', 'turbo', 'gearbox' }
+  end
+  budget = math.min(budget, room)
+  while budget > 3 do
+    local best = {}
+    for _, id in ipairs(list) do
+      local used = false
+      for _, x in ipairs(r) do if x[1] == id then used = true end end
+      if not used and can(id, ev.wheel) and secs(id) <= budget * 1.2 and secs(id) <= room and (id ~= 'sump' or ev.hit > 45) then best[#best + 1] = id end
+    end
+    if #best == 0 then break end
+    table.sort(best, function(a, b) return secs(a) > secs(b) end)
+    -- z trzech najlepiej pasujących do reszty czasu
+    local id = best[1 + math.floor(rnd() * math.min(3, #best) * 0.999)]
+    r[#r + 1] = { id, ev.wheel }
+    budget, room = budget - secs(id), room - secs(id)
+    if ev.engine then break end
+  end
+  return r
+end
+
 -- Co psuje uderzenie. ev: { zone = 0-3, hit = km/h } albo { wheel = 0-3, bend = 0-1 } albo { engine = ubyło życia }; rnd() = 0-1
 -- can(id): czy to auto ma taką część i czy administrator pozwala. Zwraca { { id, koło albo nil }, ... }
 function L.hitFaults(ev, can, chance, rnd)
@@ -223,6 +313,9 @@ function L.readConfig(get)
   c.on = L.faultSet(c.FAULTS)
   c.FAULTS_FROM = L.plain(c.FAULTS_FROM)
   c.byHits, c.byLuck = c.FAULTS_FROM ~= 'LOSOWE' and c.FAULTS_FROM ~= 'RANDOM', c.FAULTS_FROM == 'LOSOWE' or c.FAULTS_FROM == 'RANDOM' or c.FAULTS_FROM == 'OBA' or c.FAULTS_FROM == 'BOTH'
+  c.FAULT_FAIR = ({ BRAK = 'OFF', OFF = 'OFF', NONE = 'OFF', PODOBNA = 'SIMILAR', PODOBNE = 'SIMILAR', SIMILAR = 'SIMILAR' })[L.plain(c.FAULT_FAIR)] or 'SAME'
+  c.FAULT_LAPS, c.FAULT_MINUTES = math.max(0, c.FAULT_LAPS), math.max(0, c.FAULT_MINUTES)
+  if c.FAULT_LAPS > 0 or c.FAULT_MINUTES > 0 then c.byLuck = true elseif c.byLuck then c.FAULT_LAPS = 10 end
   c.DIAGNOSTICS = ({ LATWA = 'EASY', EASY = 'EASY', TRUDNA = 'HARD', HARD = 'HARD' })[L.plain(c.DIAGNOSTICS)] or 'TOOL'
   c.JACK_LIFT_M = math.max(0.02, math.min(0.2, c.JACK_LIFT_M))
   c.HELP = tostring(c.HELP):upper()
@@ -266,7 +359,7 @@ L.TEXT = {
     recTitle = 'Najszybsze naprawy', recCopy = 'Kopiuj tabelę na Discorda', recCopied = 'Tabela skopiowana, wklej ją na Discordzie', recNone = 'Jeszcze nikt nic nie wymienił.', recHelp = 'z pomocą kolegi',
     recNew = '%s: %s, nowy rekord serwera!', recTime = '%s: %s', recPlace = '%s: %s, %d. miejsce w tabeli',
     r_wheel = 'Koło', r_arm = 'Koło z wahaczem', r_front = 'Przedni zderzak', r_rear = 'Tylny zderzak', r_side = 'Bok auta', r_wing = 'Spojler', r_glass = 'Przednia szyba',
-    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
+    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', crewWhy = 'Model mechanika z gry nie działa: %s', camWhy = 'Gra nie oddała kamery: %s', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
     ballOff = 'Odkręć sworzeń wahacza', ballOn = 'Dokręć sworzeń wahacza', rodOff = 'Odkręć drążek kierowniczy', rodOut = 'Wyjmij krzywy drążek', rodIn = 'Załóż nowy drążek', rodOn = 'Dokręć drążek',
     discOff = 'Odkręć zacisk hamulca', discOut = 'Zdejmij starą tarczę i klocki', discIn = 'Załóż nową tarczę i klocki', discOn = 'Dokręć zacisk hamulca', bearOff = 'Ściągnij stare łożysko', bearOn = 'Wciśnij nowe łożysko',
@@ -324,7 +417,7 @@ L.TEXT = {
     recTitle = 'Fastest repairs', recCopy = 'Copy the table for Discord', recCopied = 'Table copied, paste it on Discord', recNone = 'Nobody has replaced anything yet.', recHelp = 'with a team-mate',
     recNew = '%s: %s, new server record!', recTime = '%s: %s', recPlace = '%s: %s, no. %d in the table',
     r_wheel = 'Wheel', r_arm = 'Wheel with arm', r_front = 'Front bumper', r_rear = 'Rear bumper', r_side = 'Side panel', r_wing = 'Rear wing', r_glass = 'Windscreen',
-    chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
+    chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', crewWhy = 'The game\'s mechanic model does not work: %s', camWhy = 'The game did not give the camera: %s', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
     ballOff = 'Undo the ball joint', ballOn = 'Tighten the ball joint', rodOff = 'Undo the tie rod', rodOut = 'Take the bent tie rod out', rodIn = 'Fit the new tie rod', rodOn = 'Tighten the tie rod',
     discOff = 'Undo the brake caliper', discOut = 'Take the old disc and pads off', discIn = 'Fit the new disc and pads', discOn = 'Tighten the brake caliper', bearOff = 'Pull the old bearing', bearOn = 'Press the new bearing in',
@@ -2800,6 +2893,12 @@ if ac.OnlineEvent then
     if not sender or sender.index == 0 then return end
     N.peers[sender.index] = { state = d.state, step = d.step, idx = d.idx, at = d.at, total = d.total, act = d.act == 1, wheels = d.wheels, parts = d.parts or 0, flags = d.flags or 0, secs = d.secs, time = now }
   end, space)
+  -- wspólny plan awarii: wygrywa najstarszy, więc kto dołączy później, przejmuje plan reszty
+  N.sendPlan = ac.OnlineEvent({ key = ac.StructItem.key('frpr_plan_v1'), seed = I32(), born = I32(), session = I8() }, function(sender, d)
+    if not sender or sender.index == 0 or not cfg.byLuck or cfg.FAULT_FAIR == 'OFF' or d.session ~= Q.session() then return end
+    if not Q.plan or d.born < Q.born or d.born == Q.born and d.seed < Q.seed then Q.newPlan(d.seed, d.born)
+    elseif d.seed ~= Q.seed then Q.answer, Q.planAt = true, now + Q.rnd() * 2 end
+  end, space)
   -- lista prac przy moim aucie, żeby koledzy widzieli, co jest wolne
   N.sendJobs = ac.OnlineEvent({ key = ac.StructItem.key('frpr_jobs_v1'), list = Str(80) }, function(sender, d)
     if sender and sender.index ~= 0 then N.jobs[sender.index] = tostring(d.list) end
@@ -2857,6 +2956,7 @@ function N.updateWeb()
   end)
 end
 
+function N.others() return {} end
 local function others()
   local r = {}
   for i = 1, (sim.carsCount or 1) - 1 do
@@ -2866,6 +2966,8 @@ local function others()
   table.sort(r, function(a, b) return a.sessionID < b.sessionID end)
   return r
 end
+
+N.others = others
 
 function N.say(e) return N.sendRec({ season = cfg.RECORDS_SEASON, job = e.j, ms = e.ms, day = e.day, name = e.name, car = e.car }) end
 
@@ -3033,9 +3135,10 @@ local PW, PH, MH = 760, 200, 372 -- szerokość, wysokość panelu i wysokość 
 local cam, camPos, camLook, camShare, camStep = nil, nil, nil, 0, nil
 
 local function updateCamera(dt)
-  if R and not cam and not R.noCam then
+  if R and not cam and now > (R.noCam or 0) then
     local c, err = ac.grabCamera('FR Pit Repair')
-    if not c then R.noCam = true; log('camera is busy: ' .. tostring(err)); return end
+    if not c then if not R.noCam then log('camera is busy: ' .. tostring(err)) end; R.noCam = now + 2; F.camWhy = tostring(err or '?'); return end -- próbujemy dalej co 2 s
+    F.camWhy = nil
     cam, camShare, camStep = c, 0, nil
   end
   if not cam then return end
@@ -3090,6 +3193,11 @@ function F.drop(key)
   f.dead = true
   for _, w in pairs(f.tools) do for _, n in ipairs(w.nodes) do n.node:dispose() end end
   if f.root then f.root:dispose() end
+  for _, w in ipairs(f.limbs or {}) do for _, n in ipairs(w.nodes) do n.node:dispose() end end
+end
+function F.hide(f)
+  if f.root then f.root:getTransformationRaw():set(F.mat(F.AWAY)) end
+  for _, w in ipairs(f.limbs or {}) do for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(F.mat(F.AWAY)) end end
 end
 
 -- Klucze: gniazdo wzdłuż z, rękojeść wzdłuż y
@@ -3113,19 +3221,74 @@ function F.makeTools(f)
   rod(w, 'glue', vec3(0, 0, 0.24), vec3(0, 0.16, 0.28), 0.014, red)
 end
 
+-- Prosta postać rysowana przez skrypt, gdy modelu z gry nie da się użyć: { kość, rodzic, x, y, z }
+F.BONES = { { 'RIG_Center', nil, 0, 0.91, -0.1 }, { 'RIG_Hips', 1, 0, 0.2, 0 }, { 'RIG_Cest', 2, 0, 0.2, 0 }, { 'RIG_Nek', 3, 0, 0.22, 0 }, { 'RIG_Head', 4, 0, 0.06, 0 },
+  { 'RIG_Arm_L', 3, 0.18, 0.06, 0 }, { 'RIG_ForeArm_L', 6, 0.06, -0.29, -0.02 }, { 'RIG_HAND_L', 7, 0.02, -0.25, 0.06 }, { 'RIG_Arm_R', 3, -0.18, 0.06, 0 }, { 'RIG_ForeArm_R', 9, -0.06, -0.29, -0.02 }, { 'RIG_HAND_R', 10, -0.02, -0.25, 0.06 },
+  { 'RIG_Leg_L', 1, 0.09, 0, 0 }, { 'RIG_Shin_L', 12, 0.03, -0.39, 0.01 }, { 'RIG_Hill_L', 13, 0.01, -0.4, -0.03 }, { 'RIG_Leg_R', 1, -0.09, 0, 0 }, { 'RIG_Shin_R', 15, -0.03, -0.39, 0.01 }, { 'RIG_Hill_R', 16, -0.01, -0.4, -0.03 } }
+
+function F.simpleBody(f)
+  local m = F.material or getPart(0).main[1]
+  if not m then error('no material') end
+  local bones = {}
+  for i, b in ipairs(F.BONES) do bones[i] = { name = b[1], parent = b[2], m = { 1, 0, 0, 0, 1, 0, 0, 0, 1, b[3], b[4], b[5] } } end
+  f.limbs = {}
+  local red, dark, white = rgbm(0.55, 0.05, 0.04, 1), rgbm(0.04, 0.04, 0.04, 1), rgbm(0.8, 0.8, 0.8, 1)
+  local function limb(bone, draw, color)
+    local w = { nodes = {}, bone = bone }
+    F.shape(w, 'crewBody' .. bone, m, draw, color)
+    f.limbs[#f.limbs + 1] = w
+  end
+  local function to(i) return vec3(F.BONES[i][3], F.BONES[i][4], F.BONES[i][5]) end
+  limb(1, function(tube, box) box(vec3(0, 0.05, 0), vec3(0.15, 0.09, 0.09)) end, red)
+  limb(2, function(tube, box) box(vec3(0, 0.08, 0), vec3(0.14, 0.13, 0.085)) end, red)
+  limb(3, function(tube, box) box(vec3(0, 0.06, 0), vec3(0.19, 0.14, 0.1)) end, red)
+  limb(5, function(tube, box) tube({ vec3(0, -0.02, 0.01), vec3(0, 0.1, 0.01), vec3(0, 0.21, 0.01) }, 0.115) end, white)
+  limb(5, function(tube, box) box(vec3(0, 0.11, 0.1), vec3(0.085, 0.035, 0.03)) end, dark)
+  for _, a in ipairs({ { 6, 7, 0.05 }, { 7, 8, 0.042 }, { 9, 10, 0.05 }, { 10, 11, 0.042 }, { 12, 13, 0.075 }, { 13, 14, 0.056 }, { 15, 16, 0.075 }, { 16, 17, 0.056 } }) do
+    limb(a[1], function(tube) tube({ vec3(0, 0, 0), to(a[2]) }, a[3]) end, red)
+  end
+  for _, i in ipairs({ 8, 11 }) do limb(i, function(tube, box) box(vec3(0, -0.03, 0.03), vec3(0.035, 0.045, 0.05)) end, dark) end
+  for _, i in ipairs({ 14, 17 }) do limb(i, function(tube, box) box(vec3(0, -0.07, 0.07), vec3(0.045, 0.045, 0.13)) end, dark) end
+  f.rig = G.rig(bones)
+  f.simple = true
+end
+
+function F.trouble(key, why) -- kłopot z jednym mechanikiem nie wyłącza pozostałych
+  F.why = tostring(why):gsub('^.-:%d+: ', '')
+  log('mechanic ' .. key .. ' failed: ' .. tostring(why))
+  F.drop(key)
+  F.later = F.later or {}
+  F.later[key] = now + 5
+end
+
 function F.get(key)
   local f = F.list[key]
-  if f or F.failed then return f end
-  f = { tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key }
+  if f then
+    if not f.rig and f.t0 and now - f.t0 > 8 then -- gra nie odpowiedziała na prośbę o model
+      F.tries = (F.tries or 0) + 1
+      F.trouble(key, 'model timeout')
+      F.later[key] = nil
+      return nil
+    end
+    return f
+  end
+  if F.failed or F.later and F.later[key] and now < F.later[key] then return nil end
+  f = { tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key, t0 = now }
   F.list[key] = f
+  local fineTools, whyTools = pcall(F.makeTools, f)
+  if not fineTools then log('tools failed: ' .. tostring(whyTools)) end
+  if (F.tries or 0) >= 2 then -- dwa razy się nie udało: własna postać
+    local ok, err = pcall(F.simpleBody, f)
+    if not ok then F.failed = true; F.trouble(key, err); return nil end
+    return f
+  end
   local ok, err = pcall(function()
-    F.makeTools(f)
     f.root = ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
     f.root:getTransformationRaw():set(F.mat(F.AWAY))
     f.root:loadKN5Async(ac.getFolder(ac.FolderID.Root) .. '/content/objects3D/pitcrewtyre.kn5', function(e, loaded)
       if f.dead then return end
       local fine, why = pcall(function()
-        if not loaded then error(e or 'no model') end
+        if not loaded then error(e and e ~= '' and e or 'no model') end
         local bones, refs = {}, {}
         local function walk(ref, parent)
           local raw = ref:getTransformationRaw()
@@ -3142,10 +3305,10 @@ function F.get(key)
         f.rig, f.refs = rig, refs
         log('mechanic ' .. key .. ': ' .. #bones .. ' bones')
       end)
-      if not fine then F.failed = true; log('mechanic failed: ' .. tostring(why)); F.drop(key) end
+      if not fine then F.tries = (F.tries or 0) + 1; F.trouble(key, why); F.later[key] = nil end
     end)
   end)
-  if not ok then F.failed = true; log('mechanic failed: ' .. tostring(err)); F.drop(key); return nil end
+  if not ok then F.tries = (F.tries or 0) + 1; F.trouble(key, err); F.later[key] = nil; return nil end
   return f
 end
 
@@ -3484,8 +3647,8 @@ function F.update(f, j, dt, hideBody)
     for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(x)) end
   end
   if not f.rig then return end
-  if hideBody then f.root:getTransformationRaw():set(F.mat(F.AWAY)); return end
-  f.root:getTransformationRaw():set(F.mat(root))
+  if hideBody then F.hide(f); return end
+  if f.root then f.root:getTransformationRaw():set(F.mat(root)) end
   if f.kneel < 0.1 or not f.lead then f.lead = j.lead or 'R' end
   local pose = { lead = f.lead, kneel = f.kneel * f.kneel * (3 - 2 * f.kneel), step = f.step, stride = math.min(1, f.pace / 1.2), left = f.hl, right = f.hr,
     look = far and vec3(0, 1.4, 2) or G.point(back, tool and m and vec3(m[10], m[11], m[12]) or (G.point(root, f.hl) + G.point(root, f.hr)) * 0.5) }
@@ -3495,7 +3658,8 @@ function F.update(f, j, dt, hideBody)
     local parent = f.rig.world[f.rig.bones[gun].parent]
     set[gun] = tool == 'gun' and m and G.mul(G.mul(m, back), G.inv(parent)) or F.AWAY
   end
-  for i, x in pairs(set) do f.refs[i]:getTransformationRaw():set(F.mat(x)) end
+  if f.simple then for _, w in ipairs(f.limbs) do local x = F.mat(G.mul(f.rig.world[w.bone], root)); for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(x) end end
+  else for i, x in pairs(set) do f.refs[i]:getTransformationRaw():set(F.mat(x)) end end
   f.pose = pose
 end
 
@@ -3525,14 +3689,19 @@ function F.frame(dt)
         local t = R.targets[R.sel]
         R.step.tapeNow = t.tape
         R.step.nose = R.step.at == 'zone' and R.step.idx == 0 and F.nose() ~= nil
-        F.update(f, F.plan(R.step, t.p, R.started, t.prog, J, true), dt, sim.isVRConnected)
+        local ok, err = pcall(function() F.update(f, F.plan(R.step, t.p, R.started, t.prog, J, true), dt, sim.isVRConnected) end)
+        if not ok then F.trouble('me', err) end
       end
     elseif R and F.list.me then keep.me = true; F.list.me.hl = nil; F.rest(F.list.me) end
     if R then
       for n, m in pairs(R.mates) do
         local st = R.steps[m.at]
         local f = st and F.get('mate' .. n)
-        if f then keep['mate' .. n] = true; F.update(f, F.plan(st, F.point(st, now - m.t0), true, (now * 0.4) % 1, R.jacks[st.idx % 2], true), dt) end
+        if f then
+          keep['mate' .. n] = true
+          local ok, err = pcall(function() F.update(f, F.plan(st, F.point(st, now - m.t0), true, (now * 0.4) % 1, R.jacks[st.idx % 2], true), dt) end)
+          if not ok then F.trouble('mate' .. n, err) end
+        end
       end
     end
     if cfg.SHOW_OTHERS ~= 0 then
@@ -3551,7 +3720,7 @@ function F.frame(dt)
               F.update(f, F.plan(st, F.point(st, now), p.act, (now * 0.4) % 1, nil, false), dt)
             end)
             cw = was
-            if not ok then F.failed = true; log('mechanic of others failed: ' .. tostring(err)) end
+            if not ok then F.trouble('peer' .. i, err) end
           end
         end
       end
@@ -3561,7 +3730,7 @@ function F.frame(dt)
 end
 
 function F.rest(f) -- praca u kolegów trwa, mój mechanik znika do następnej
-  if f.root then f.root:getTransformationRaw():set(F.mat(F.AWAY)) end
+  F.hide(f)
   for _, w in pairs(f.tools) do for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(F.AWAY)) end end
 end
 
@@ -4528,7 +4697,7 @@ end
 
 function Q.rnd() return math.random() end
 
-function Q.add(id, wheel, kind)
+function Q.add(id, wheel, kind, r)
   local f = L.FAULT[id]
   local sure = f.open or cfg.DIAGNOSTICS == 'EASY'
   if wheel then
@@ -4539,11 +4708,30 @@ function Q.add(id, wheel, kind)
     if D.fault[id] then return end
     D.fault[id] = true
     D.cond[id], D.seen[id] = nil, nil
-    if id == 'gearbox' then Q.boxNew(kind) end
+    if id == 'gearbox' then Q.boxNew(kind, r) end
     if sure then D.known[id] = true end
   end
   dismissed = false
   log('fault: ' .. id .. (wheel and ' ' .. wheel or ''))
+end
+
+function Q.secs(id)
+  Q.times = Q.times or {}
+  if not Q.times[id] then Q.times[id] = L.repairSecs(id, cfg) end
+  return Q.times[id]
+end
+
+function Q.room() -- ile sekund napraw mogą jeszcze dołożyć uderzenia
+  local left = cfg.FAULT_MAX_SECS
+  for id in pairs(D.fault) do left = left - Q.secs(id) end
+  for i = 0, 3 do for id in pairs(D.wheel[i]) do left = left - Q.secs(id) end end
+  return left
+end
+
+function Q.hit(ev)
+  local function can(id, wheel) return Q.can(id) and not (wheel and D.wheel[wheel][id]) end
+  if cfg.FAULT_FAIR == 'OFF' then return L.hitFaults(ev, can, cfg.FAULT_CHANCE, Q.rnd) end
+  return L.fairHit(ev, can, cfg.FAULT_CHANCE, Q.rnd, Q.secs, Q.room())
 end
 
 local function spread(list) for _, x in ipairs(list) do if L.faultCount(D) < 7 then Q.add(x[1], x[2]) end end end
@@ -4561,10 +4749,10 @@ function Q.crash()
         local rise = g.v - base[i]
         base[i] = g.v
         if cfg.byHits then
-          if key == 'body' then spread(L.hitFaults({ zone = i, hit = math.max(rise, g.v * 0.7) }, Q.can, cfg.FAULT_CHANCE, Q.rnd))
+          if key == 'body' then spread(Q.hit({ zone = i, hit = math.max(rise, g.v * 0.7) }))
           else
             local was = L.badArm(D, cfg, i) and D.susp[i] - rise >= cfg.SUSP_MIN
-            spread(L.hitFaults({ wheel = i, bend = rise }, Q.can, cfg.FAULT_CHANCE, Q.rnd))
+            spread(Q.hit({ wheel = i, bend = rise }))
             if D.wheel[i].rod and rise < 0.25 and not was then D.straight[i] = true end -- słabsze uderzenie: tylko drążek
           end
         end
@@ -4573,8 +4761,8 @@ function Q.crash()
       end
     end
   end
-  if (Q.worn or 0) > 60 then
-    if cfg.byHits then spread(L.hitFaults({ engine = Q.worn }, Q.can, cfg.FAULT_CHANCE, Q.rnd)) end
+  if (Q.worn or 0) > (cfg.FAULT_FAIR == 'OFF' and 60 or 100) then
+    if cfg.byHits then spread(Q.hit({ engine = Q.worn })) end
     Q.worn = 0
   end
 end
@@ -4583,14 +4771,14 @@ end
 
 function Q.topGear() return math.max(4, math.min(10, Q.field(my, 'gearCount', 6))) end
 
-function Q.boxNew(kind)
+function Q.boxNew(kind, r)
   if not kind then
     local list = {}
     for _, b in ipairs(L.BOX) do if cfg.on[b[1]] then list[#list + 1] = b[1] end end
     kind = list[math.min(#list, 1 + math.floor(Q.rnd() * #list))] or 'stuck'
   end
   local top = Q.topGear()
-  D.box = { kind = kind, shifts = 0, gear = kind ~= 'stuck' and math.min(top - 1, 2 + math.floor(Q.rnd() * (top - 2))) or nil, last = Q.field(my, 'gear', 0) }
+  D.box = { kind = kind, shifts = 0, gear = kind ~= 'stuck' and math.min(top - 1, 2 + math.floor((r or Q.rnd()) * (top - 2))) or nil, last = Q.field(my, 'gear', 0) }
 end
 
 function Q.boxName()
@@ -4672,19 +4860,57 @@ function Q.gears(gas, speed)
   b.last = gear
 end
 
-function Q.random(dt) -- awarie losowe: tylko podczas jazdy
-  if not cfg.byLuck or my.speedKmh < 40 or my.isInPitlane or L.faultCount(D) >= 3 then return end
-  Q.luck = (Q.luck or 0) + dt
-  if Q.luck < 2 then return end
-  if Q.rnd() < Q.luck / (math.max(1, cfg.FAULT_MINUTES) * 60) then
-    local list = {}
-    for _, f in ipairs(L.FAULTS) do if Q.can(f.id) then list[#list + 1] = f end end
-    if #list > 0 then
-      local f = list[math.min(#list, 1 + math.floor(Q.rnd() * #list))]
-      Q.add(f.id, f.at == 'wheel' and math.min(3, math.floor(Q.rnd() * 4)) or nil)
+-- Awarie same z siebie: wspólny plan, więc każdy ma ich tyle samo i równie ciężkie
+function Q.newPlan(seed, born)
+  Q.seed, Q.born = seed, born
+  local last
+  pcall(function() local x = ac.getSession(sim.currentSessionIndex); if x and x.laps and x.laps > 0 then last = x.laps end end)
+  Q.plan = L.schedule(seed, cfg, 60, last)
+  local at = Q.progress()
+  Q.turn = 1
+  while Q.plan[Q.turn] and Q.plan[Q.turn].at < at - 1 do Q.turn = Q.turn + 1 end -- kto wrócił na serwer, nie dostaje zaległych naraz
+  log(string.format('fault plan %d: %d faults, next no. %d', seed, #Q.plan, Q.turn))
+end
+
+function Q.session() return math.max(0, math.min(100, Q.field(sim, 'currentSessionIndex', 0))) end
+
+function Q.progress() -- przejechane okrążenia z częścią albo minuty jazdy; drugi wynik: czy można teraz porównywać
+  if cfg.FAULT_MINUTES > 0 then return (Q.driven or 0) / 60, true end
+  local part = Q.field(my, 'splinePosition', 0)
+  return Q.field(my, 'lapCount', 0) + part, part > 0.04 and part < 0.96 -- przy linii mety licznik i pozycja zmieniają się nie w tej samej klatce
+end
+
+function Q.random(dt) -- awarie same z siebie: tylko podczas jazdy
+  if not cfg.byLuck then return end
+  Q.age = (Q.age or 0) + dt
+  if not Q.plan then
+    if cfg.FAULT_FAIR == 'OFF' or not N.sendPlan then Q.newPlan(math.floor(Q.rnd() * 2147483000), os.time())
+    else
+      local first = true
+      for i, c in ipairs(N.others()) do if c.sessionID < my.sessionID then first = false end end
+      -- plan tworzy gracz o najniższym numerze, a pozostali na niego czekają
+      if Q.age > (first and 6 or 20) then Q.newPlan(math.floor(Q.rnd() * 2147483000), os.time()); Q.planAt = 0 end
     end
+    return
   end
-  Q.luck = 0
+  if cfg.FAULT_FAIR ~= 'OFF' and N.sendPlan and now > (Q.planAt or 0) then
+    Q.planAt = now + 12
+    local first = true
+    for _, c in ipairs(N.others()) do if c.sessionID < my.sessionID then first = false end end
+    if first or Q.answer then Q.answer = nil; N.sendPlan({ seed = Q.seed, born = Q.born, session = Q.session() }) end
+  end
+  if my.speedKmh > 5 and not my.isInPitlane then Q.driven = (Q.driven or 0) + dt end
+  if my.speedKmh < 40 or my.isInPitlane then return end
+  local x, at, sure = Q.plan[Q.turn], Q.progress()
+  if not x or not sure or at < x.at then return end
+  Q.turn = Q.turn + 1
+  local id, wheel = x.id, x.wheel
+  if cfg.FAULT_FAIR ~= 'SAME' then
+    id = cfg.FAULT_FAIR == 'OFF' and id or L.similar(x.id, Q.can, Q.secs, Q.rnd())
+    wheel = L.FAULT[id].at == 'wheel' and math.min(3, math.floor(Q.rnd() * 4)) or nil
+  end
+  if D.fault[id] then return end
+  Q.add(id, wheel, cfg.FAULT_FAIR == 'SAME' and x.kind or nil, x.r)
 end
 
 -- Nazwy znanych usterek i objawy nieznanych
@@ -5034,6 +5260,7 @@ end
 
 function Q.reset()
   for i = 0, 3 do Q.base.body[i], Q.base.susp[i], Q.film[i] = my.damage[i] or 0, my.suspensionDamage[i] or 0, 0 end
+  Q.plan, Q.age, Q.driven, Q.planAt, Q.answer = nil, 0, 0, nil, nil
   Q.grew, Q.worn, Q.dryTold, Q.hotTold, N.reopen = {}, 0, nil, nil, nil
   Q.weaken(0)
   if Q.drsAt then Q.drsAt = nil; Q.call('allowCarDRS', 0, true) end
@@ -5701,7 +5928,7 @@ ac.onOnlineWelcome(function(_, config)
   parts, cuts, model, glass, N.ctx, F.nuts = {}, {}, nil, { list = {} }, {}, {}
   if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
   if #cfg.on.bad > 0 then log('unknown names in FAULTS: ' .. table.concat(cfg.on.bad, ', ')) end
-  F.engines = {}
+  F.engines, Q.times, Q.plan, Q.age = {}, nil, nil, 0
   S.load()
   N.load()
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
@@ -5747,6 +5974,9 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     b[2]:control(vec2(260, 0))
   end
   if cfg.MECHANIC ~= 0 and ui.checkbox and ui.checkbox(T('crew'), saved.crew ~= 0) then saved.crew = saved.crew ~= 0 and 0 or 1 end
+  if F.why then ui.textWrapped(T('crewWhy', F.why)) end
+  if F.camWhy then ui.textWrapped(T('camWhy', F.camWhy)) end
+  ui.text('v' .. VERSION)
   if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
   if cfg.GAUGES ~= 0 and ui.checkbox and ui.checkbox(T('winGauge'), saved.gauge ~= 0) then saved.gauge = saved.gauge ~= 0 and 0 or 1 end
   if ui.slider then
