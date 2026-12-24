@@ -566,6 +566,59 @@ for _, mode in ipairs({ 'dobrze', 'tylko środkowy', 'wcale' }) do
   E.ui.mousePos = E.dots[#E.dots - 2]; E.ui.mouseDelta = vec2(1, 0); run(0.05); E.ui.isMouseLeftKeyDown = true; run(0.7); E.ui.isMouseLeftKeyDown = false; run(0.05); check('triple ' .. mode .. ': mysz', shown('1/5'))
 end
 
+---------------------------------------------------------------- poziomy trudności
+do
+  for a, b in pairs({ latwy = 'EASY', ['Łatwy'] = 'EASY', ['łatwy'] = 'EASY', TRUDNY = 'HARD', hard = 'HARD', Ekspert = 'EXPERT', [''] = 'NORMAL', bzdura = 'NORMAL', ['3'] = 'HARD' }) do
+    check('poziom ' .. a, L.readConfig(function(k, d) return k == 'DIFFICULTY' and a or d end).DIFFICULTY == b) end
+  local seen = {}
+  for n in pairs(L.LEVELS) do local c = L.readConfig(function(k, d) return k == 'DIFFICULTY' and n or d end); check('osobna tabela ' .. n, not seen[c.RECORDS_SEASON] and c.RECORDS_SEASON <= 30000); seen[c.RECORDS_SEASON] = true end
+  check('na krzyż: obok', L.wrongOrder(2, 1, 5, { true }) and L.wrongOrder(5, 1, 5, { true }) and not L.wrongOrder(3, 1, 5, { true }))
+  check('na krzyż: bez wyboru', not L.wrongOrder(2, 1, 5, { true, false, true, true, true }) and not L.wrongOrder(2, 1, 3, { true }) and not L.wrongOrder(4, nil, 5, {}))
+  L.setLevel('NORMAL')
+
+  -- robot czyta podpowiedzi; cross = false: bierze zawsze śrubę obok
+  local function work(level, o)
+    boot({ jack = true, cfg = { DIFFICULTY = level } }); crash(o.body or 0, o.susp or 0.5); park(); run(0.3)
+    local on, wait, seen, turns, turns0 = false, 0, {}, 0, 0
+    local ended = run(200, function()
+      local s = table.concat(E.text, '|')
+      for _, k in ipairs({ 'Wybierz następną śrubę', 'Wybierz śrubę naprzeciwko', 'Popraw tę śrubę', 'nie na krzyż', 'PUŚĆ', 'ekspert', 'trudny' }) do if s:find(k, 1, true) then seen[k] = true end end
+      E.keys.r = false
+      if s:find('Naprawa skończona', 1, true) then return true end
+      wait = wait - 1
+      local nm = tonumber(s:match('|(%d+) Nm') or s:match('^(%d+) Nm'))
+      if s:find('Co robisz w boksie', 1, true) then on = wait <= 0 and not on; if on then wait = 6 end
+      elseif s:find('Wybierz następną', 1, true) or not o.beside and s:find('Wybierz śrubę naprzeciwko', 1, true) then on = false; if wait <= 0 then E.keys.r = true; wait = 4; turns = turns + 1 end
+      elseif s:find('Pompuj', 1, true) then turns0 = (turns0 or 0) + 1; on = turns0 % 12 < 6
+      elseif s:find('PUŚĆ', 1, true) and not o.keep then on = false
+      elseif nm and nm >= (o.nm or 112) then on = false
+      elseif s:find('Puść', 1, true) then on = false
+      else on = true; if s:find('Naciśnij', 1, true) then on = wait <= 0; if on then wait = 3 end end end
+      E.keys.sp = on
+      seen.last = s
+    end)
+    E.keys.sp, E.keys.r = false, false
+    if not ended then print(level, seen.last) end
+    return ended, seen, turns
+  end
+  local ok, s, turns = work('LATWY', { keep = true }); check('łatwy: sam puszcza', ok and E.car.suspensionDamage[1] == 0 and turns == 0 and not s['Popraw tę śrubę'])
+  run(1); check('łatwy: koło dobrze', not shown('Luźne koło'))
+  ok, s, turns = work('NORMAL', {}); check('normalny jak dotąd', ok and turns == 0)
+  ok, s, turns = work('TRUDNY', {}); check('trudny: do końca', ok and turns > 5 and s['Wybierz następną śrubę'] and s['Wybierz śrubę naprzeciwko'] and not s['nie na krzyż'] and s['trudny'])
+  check('trudny: naprawiony wahacz', E.car.suspensionDamage[1] == 0); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 120, 33; E.calls = {}; run(30); check('trudny: koło trzyma', calls('offsetUserSteering') == 0)
+  ok, s = work('TRUDNY', { beside = true }); check('trudny: obok', ok and s['nie na krzyż']); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 120, 33; E.calls = {}; run(30); check('trudny: źle trzyma', calls('offsetUserSteering') > 0)
+  ok, s = work('TRUDNY', { body = 60, susp = 0 }); check('trudny: zderzak', ok and E.car.damage[0] == 0 and s['PUŚĆ'])
+  ok, s = work('EKSPERT', { body = 60, susp = 0 }); check('ekspert: zderzak', ok and E.car.damage[0] == 0 and not s['PUŚĆ'] and s['ekspert'])
+  ok, s = work('EKSPERT', {}); check('ekspert: koło', ok and not s['PUŚĆ'] and not s['Wybierz śrubę naprzeciwko'] and E.car.suspensionDamage[1] == 0)
+  for _, lv in ipairs({ 'TRUDNY', 'EKSPERT' }) do ok = work(lv, { body = 90, susp = 0.5 }); check(lv .. ': wszystko', ok) end
+  -- zerwana śruba zderzaka: trzeba ją poprawić
+  boot({ cfg = { DIFFICULTY = 'TRUDNY' } }); crash(60, 0); park(); start(); run(0.1)
+  for k = 1, 4 do key(1, 0.62); if k < 4 then press('r') end end
+  key(1, 0.1); run(1.2); key(1, 0.1); run(1.2); check('trudny: skręcanie zderzaka', shown('Przykręć nową część'))
+  E.keys.sp = true; run(2); check('trudny: zerwana do poprawy', shown('Popraw tę śrubę: od 104 do 122 Nm') and shown('0/4')); E.keys.sp = nil; run(0.1)
+  key(1, 0.94); check('trudny: poprawiona', shown('1/4')); key(1, 0.94); check('trudny: ta sama śruba nie liczy się dwa razy', shown('1/4'))
+  L.setLevel('NORMAL')
+end
 if DRAW then -- podgląd panelu do obrazka
   local function shot(name) DRAW('new', name); local a, b, c = ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText
     ui.dwriteDrawText = function(t, s, p, col) DRAW('text', t, s, p.x, p.y, col.r, col.g, col.b) end

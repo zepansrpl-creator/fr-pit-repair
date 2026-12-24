@@ -1,4 +1,4 @@
-# FR Pit Repair 0.10.0 (wersja testowa)
+# FR Pit Repair 0.11.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -13,6 +13,7 @@ SCRIPT = "https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main
 
 [FR_PIT_REPAIR]
 LANGUAGE = PL
+DIFFICULTY = NORMALNY
 TEST_MODE = 1
 ```
 
@@ -32,6 +33,21 @@ W swoim boksie przytrzymaj „Pracę”, a otworzy się lista. Działa także w 
 Strzałki góra/dół wybierają wiersz, lewo/prawo zmieniają wartość. Na kierownicy wiersz wybierają „Poprzednia” i „Następna”, a wartość zmienia „Akcja”. W VR patrzysz na wiersz albo używasz gałki.
 
 Przy każdej pozycji jest szacowany czas, a przy „Zacznij” suma. Gdy zostawiasz uszkodzenie, lista mówi, jaki będzie skutek.
+
+## Poziomy trudności
+
+Poziom wybiera administrator w `DIFFICULTY`, więc na całym serwerze jest taki sam.
+
+| | `LATWY` | `NORMALNY` | `TRUDNY` | `EKSPERT` |
+|---|---|---|---|---|
+| Dobry moment | 90-135 Nm, klucz sam puszcza | 100-130 Nm | 104-122 Nm | 105-121 Nm |
+| Zielone pole i „PUŚĆ” | tak | tak | tak | nie, widać tylko liczbę Nm |
+| Pompnięcia podnośnika | 4 | 6 | 8 | 11 |
+| Wybór następnej śruby | sam przeskakuje | sam przeskakuje | wybiera kierowca | wybiera kierowca |
+| Koło dokręcane na krzyż | nie | nie | tak, z podpowiedzią | tak, bez podpowiedzi |
+| Śruby zderzaka, wahacza, spojlera i mocowanie szyby | przytrzymanie | przytrzymanie | z momentem, zła do poprawy | z momentem, zła do poprawy |
+
+Śruba koła dokręcona obok poprzedniej, a nie po drugiej stronie, liczy się jak źle dokręcona. Dotyczy to kół z co najmniej czterema śrubami. Każdy poziom ma osobną tabelę najszybszych napraw.
 
 ## Mechanik i śruby
 
@@ -84,13 +100,14 @@ Przyciski kierownicy przypisuje się w grze: nowy czat CSP, ikona żarówki, **F
 
 Podnośnik: przed zdjęciem koła wsuń go pod próg i pompuj kolejnymi naciśnięciami „Pracy”. Po dokręceniu koła opuść auto, przytrzymując ten sam przycisk.
 
-Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna źle dokręcona nakrętka daje drgania kierownicy. Dwie lub więcej: koło odpada po 1500 m. Zanim odpadnie, można zjechać do boksu i je dokręcić (zerwane nakrętki trzeba najpierw wymienić).
+Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomie normalnym). Jedna źle dokręcona nakrętka daje drgania kierownicy. Dwie lub więcej: koło odpada po 1500 m. Zanim odpadnie, można zjechać do boksu i je dokręcić (zerwane nakrętki trzeba najpierw wymienić).
 
 ## Ustawienia `[FR_PIT_REPAIR]`
 
 | Klucz | Domyślnie | Opis |
 |---|---|---|
 | `LANGUAGE` | `EN` | `EN` albo `PL` |
+| `DIFFICULTY` | `NORMALNY` | poziom trudności: `LATWY`, `NORMALNY`, `TRUDNY`, `EKSPERT` |
 | `NUTS` | `5` | nakrętki na koło, gdy nie da się ich odczytać z modelu auta, `1` = centralna |
 | `NUTS_CARS` | puste | liczba śrub dla wybranych aut, np. `ks_porsche*:5, rss_gt*:1` |
 | `MECHANIC` | `1` | `1` = przy aucie widać mechanika z narzędziami |
@@ -106,7 +123,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 | `WHEEL_LOSS_M` | `1500` | po ilu metrach |
 | `FRONT_PART`, `REAR_PART` | lista nazw | nazwy zderzaków w modelu auta |
 | `USE_JACK` | `1` | `1` = koło można zdjąć dopiero po podniesieniu auta |
-| `JACK_PUMPS` | `6` | ile razy trzeba pompnąć |
+| `JACK_PUMPS` | `6` | ile razy trzeba pompnąć na poziomie normalnym (łatwy 4, trudny 8, ekspert 11) |
 | `JACK_LIFT_M` | `0.1` | na ile metrów unosi się auto |
 | `CUT_BUMPERS` | `1` | `1` = zderzak wtopiony w karoserię jest wycinany z modelu |
 | `FRONT_CUT_M` | `0` | wysokość cięcia przodu w metrach od ziemi, `0` = skrypt dobiera ją do auta |
@@ -132,7 +149,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.10.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.11.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -164,6 +181,8 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] Na trzech monitorach widać punkty na kole i podgląd śrub obok panelu.
 - [ ] Podnośnik unosi oba koła jednej strony i auto stoi spokojnie, także z obiema stronami w górze.
 - [ ] W bolidzie nos schodzi razem ze skrzydłem, a tylne skrzydło w całości.
+- [ ] `DIFFICULTY = TRUDNY`: po każdej śrubie trzeba wybrać następną, a koło dokręca się na krzyż.
+- [ ] `DIFFICULTY = EKSPERT`: przy dokręcaniu widać tylko liczbę Nm.
 
 ## Znane ograniczenia
 
@@ -176,6 +195,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.11.0**: cztery poziomy trudności wybierane przez administratora (`DIFFICULTY`), każdy z osobną tabelą najszybszych napraw.
 - **0.10.0**: bolidy: nos schodzi w całości razem z przednim skrzydłem, śruby są na łączeniu nosa z kadłubem; tylne skrzydło z płytami bocznymi wymienia się osobno (sprawdzone na modelach sześciu bolidów).
 - **0.9.0**: podnośnik unosi całą stronę auta, więc przy dwóch kołach po tej samej stronie podnosi się raz, a przy czterech dwa razy; kolega bierze drugie koło podniesionej strony bez pompowania; po przerwaniu między kołami skrypt każe opuścić auto; do tabeli liczy się czas pracy przy kole, bez podnoszenia i opuszczania.
 - **0.8.0**: przy aucie pracuje widoczny mechanik (model z gry): kręci kluczem albo pistoletem, zdejmuje i przenosi koło, zderzak, spojler i szybę, pompuje podnośnik; liczba i miejsce śrub odczytane z modelu koła, więc auta z centralną śrubą mają jedną; na trzech monitorach punkty rysowane na ekranie i dodatkowy podgląd śrub obok panelu.

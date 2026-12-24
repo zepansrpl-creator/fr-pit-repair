@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.10.0'
+local VERSION = '0.11.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -15,6 +15,7 @@ local L = { VERSION = VERSION }
 
 L.DEFAULTS = {
   LANGUAGE = 'EN',         -- EN albo PL (kierowca może przełączyć u siebie)
+  DIFFICULTY = 'NORMAL',   -- poziom trudności: EASY, NORMAL, HARD, EXPERT (albo LATWY, NORMALNY, TRUDNY, EKSPERT)
   NUTS = 5,                -- nakrętki na koło, gdy nie da się ich odczytać z modelu auta (1 = centralna)
   NUTS_CARS = '',          -- liczba śrub dla wybranych aut, np. 'ks_porsche*:5, rss_gt*:1'
   MECHANIC = 1,            -- 1 = przy aucie widać mechanika z narzędziami
@@ -55,6 +56,33 @@ L.DEFAULTS = {
   TEST_MODE = 0,           -- 1 = przyciski symulacji kraksy w panelu
 }
 
+-- Poziomy trudności. ok, over = zielone pole momentu (Nm), speed = jak szybko rośnie, pumps = mnożnik pompowania,
+-- stop = klucz sam puszcza w dobrym momencie, pick = następną śrubę kierowca wybiera sam, cross = koło dokręca się na krzyż,
+-- bolts = śruby zderzaka, spojlera, wahacza i szyby też dokręca się z momentem, blind = bez zielonego pola i podpowiedzi, sama liczba Nm
+L.LEVELS = {
+  EASY = { ok = 90, over = 135, speed = 80, pumps = 0.6, stop = true },
+  NORMAL = { ok = 100, over = 130, speed = 95, pumps = 1 },
+  HARD = { ok = 104, over = 122, speed = 120, pumps = 1.4, pick = true, cross = true, bolts = true },
+  EXPERT = { ok = 105, over = 121, speed = 110, pumps = 1.8, pick = true, cross = true, bolts = true, blind = true },
+}
+L.LEVEL_NAMES = { LATWY = 'EASY', ['ŁATWY'] = 'EASY', NORMALNY = 'NORMAL', TRUDNY = 'HARD', EKSPERT = 'EXPERT', ['1'] = 'EASY', ['2'] = 'NORMAL', ['3'] = 'HARD', ['4'] = 'EXPERT' }
+
+function L.setLevel(name)
+  name = tostring(name):upper():gsub('ł', 'Ł'):match('^%s*(.-)%s*$')
+  name = L.LEVELS[name] and name or L.LEVEL_NAMES[name] or 'NORMAL'
+  local v = L.LEVELS[name]
+  L.level, L.NM_OK, L.NM_OVER, L.NM_PER_S = v, v.ok, v.over, v.speed
+  return name
+end
+
+-- Dokręcanie na krzyż: czy śruba i leży obok ostatnio dokręconej, chociaż była wolna inna. done[i] = już dokręcona
+function L.wrongOrder(i, last, n, done)
+  local function beside(a) local d = math.abs(a - last) return d == 1 or d == n - 1 end
+  if not last or n < 4 or not beside(i) then return false end
+  for k = 1, n do if not done[k] and k ~= last and not beside(k) then return true end end
+  return false
+end
+
 function L.readConfig(get)
   local c = {}
   for k, def in pairs(L.DEFAULTS) do
@@ -65,11 +93,13 @@ function L.readConfig(get)
   end
   c.LANGUAGE = tostring(c.LANGUAGE):upper() == 'PL' and 'PL' or 'EN'
   c.NUTS = math.max(1, math.min(8, math.floor(c.NUTS)))
-  c.JACK_PUMPS = math.max(1, math.min(20, math.floor(c.JACK_PUMPS)))
+  c.DIFFICULTY = L.setLevel(c.DIFFICULTY)
+  c.JACK_PUMPS = math.max(1, math.min(20, math.floor(c.JACK_PUMPS * L.level.pumps + 0.5)))
   c.JACK_LIFT_M = math.max(0.02, math.min(0.2, c.JACK_LIFT_M))
   c.HELP = tostring(c.HELP):upper()
   c.HELP_SPEED = math.max(0, math.min(3, c.HELP_SPEED))
-  c.RECORDS_SEASON = math.max(0, math.min(30000, math.floor(c.RECORDS_SEASON)))
+  -- każdy poziom trudności ma osobną tabelę czasów
+  c.RECORDS_SEASON = math.max(0, math.min(7499, math.floor(c.RECORDS_SEASON))) + ({ NORMAL = 0, HARD = 7500, EXPERT = 15000, EASY = 22500 })[c.DIFFICULTY]
   c.TAPE_KEEPS = math.max(0, math.min(1, c.TAPE_KEEPS))
   return c
 end
@@ -88,7 +118,7 @@ L.TEXT = {
     nutSwap = 'Wymień zerwane nakrętki', looseWheel = 'luźne koło', quit = '{K}: przerwij', quitNo = 'Najpierw załóż koło i opuść auto',
     w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył', s0 = 'lewa strona', s1 = 'prawa strona',
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
-    ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
+    ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', cross = 'Dobry moment, ale nie na krzyż: koło trzyma słabiej', again = 'Popraw tę śrubę: od %d do %d Nm', pickNext = 'Wybierz następną śrubę', besideNut = 'Wybierz śrubę naprzeciwko', torqueBlind = 'Trzymaj {K}: od %d do %d Nm', lEASY = 'łatwy', lNORMAL = 'normalny', lHARD = 'trudny', lEXPERT = 'ekspert', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
     crash = 'Uszkodzenia: %s. Zjedź do boksu.', wobble = 'Koło jest luźne, zjedź do boksu!', lost = 'Koło odpadło!',
     pitBusy = 'Poczekaj, aż mechanicy skończą',
     service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
@@ -125,7 +155,7 @@ L.TEXT = {
     nutSwap = 'Replace the stripped nuts', looseWheel = 'loose wheel', quit = '{K}: stop', quitNo = 'Fit the wheel and lower the car first',
     w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right', s0 = 'left side', s1 = 'right side',
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
-    ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', strip = 'Stripped thread!', done = 'Repair finished: %s',
+    ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', cross = 'Right torque, wrong order: the wheel holds less', again = 'Redo this bolt: %d to %d Nm', pickNext = 'Pick the next bolt', besideNut = 'Pick the opposite nut', torqueBlind = 'Hold {K}: %d to %d Nm', lEASY = 'easy', lNORMAL = 'normal', lHARD = 'hard', lEXPERT = 'expert', strip = 'Stripped thread!', done = 'Repair finished: %s',
     crash = 'Damage: %s. Head for the pits.', wobble = 'Loose wheel, come to the pits!', lost = 'You lost a wheel!',
     pitBusy = 'Wait for the crew to finish',
     service = 'Pit box: tyres, fuel, repairs', serviceAct = 'Hold {K} to open the job list', menu = 'What are you doing in the pits?',
@@ -188,7 +218,10 @@ end
 -- hasPart(id): czy część da się zdjąć z modelu auta; jeśli nie, jest jeden krok wymiany
 function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
   local s = {}
-  local function add(id, at, idx, kind, count, secs) s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs } end
+  local function add(id, at, idx, kind, count, secs)
+    if L.level.bolts and (id == 'armOn' or id == 'boltsOn' or id == 'wingOn' or id == 'sealOn') then kind = 'torque' end
+    s[#s + 1] = { id = id, at = at, idx = idx, kind = kind, n = count, secs = secs }
+  end
   for _, i in ipairs({ 0, 2, 1, 3 }) do -- podnośnik unosi całą stronę, więc najpierw oba lewe koła, potem prawe
     local want, arm = plan.wheel[i], plan.arm[i]
     if D.lost[i] and arm and type(want) ~= 'number' then want = compound or 0 end -- bez koła nie da się wyjechać
@@ -499,7 +532,8 @@ function L.cracks()
 end
 
 -- Moment dokręcania
-L.NM_PER_S, L.NM_LOOSE, L.NM_OK, L.NM_OVER, L.NM_MAX = 95, 40, 100, 130, 160
+L.NM_LOOSE, L.NM_MAX = 40, 160
+L.setLevel('NORMAL')
 function L.nmState(nm)
   if nm < L.NM_LOOSE then return 'none' end
   if nm < L.NM_OK then return 'loose' end
@@ -2088,7 +2122,7 @@ function N.updateWeb()
   if not N.webAt or now < N.webAt then return end
   N.webAt = nil
   if not N.ready or cfg.RECORDS_URL == '' or not web or not web.post or not ac.getServerIP or not ac.getServerIP() then return end
-  local body = JSON.stringify({ server = ac.getServerIP() .. '_' .. ac.getServerPortHTTP(), name = ac.getServerName() or '', season = cfg.RECORDS_SEASON, rec = L.recEncode(N.rec) })
+  local body = JSON.stringify({ server = ac.getServerIP() .. '_' .. ac.getServerPortHTTP(), name = (ac.getServerName() or '') .. (cfg.DIFFICULTY == 'NORMAL' and '' or ' (' .. cfg.DIFFICULTY:lower() .. ')'), season = cfg.RECORDS_SEASON, rec = L.recEncode(N.rec) })
   web.post(cfg.RECORDS_URL .. '/v1', { ['Content-Type'] = 'application/json' }, body, function(err, res)
     if err and err ~= '' or not res or res.status ~= 200 then
       log('records page: ' .. tostring(err ~= '' and err or res and res.status))
@@ -2730,7 +2764,7 @@ function F.dot(x, y, r, i, t)
   ui.drawCircle(vec2(x, y), r, F.color(i, t), 24, i == R.sel and 5 or 3)
   if t.prog > 0 then
     local c = t.bad and RED or GREEN
-    if R.step.kind == 'torque' and not t.done then c = t.nm < L.NM_OK and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
+    if R.step.kind == 'torque' and not t.done then c = (L.level.blind or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
     ui.drawCircleFilled(vec2(x, y), (r - 4) * math.sqrt(math.min(1, t.prog)), c, 24)
   end
   F.spots[#F.spots + 1] = { x = x, y = y, r = r + 6, i = i }
@@ -2992,7 +3026,7 @@ local function finishStep()
   elseif st.id == 'nutsOn' then
     R.bad, R.torn = 0, 0
     for _, t in ipairs(R.targets) do
-      if t.bad then R.bad = R.bad + 1 end
+      if t.bad then R.bad = R.bad + 1 end -- także dokręcona nie na krzyż
       if t.bad == 'strip' then R.torn = R.torn + 1 end
     end
     R.poor = R.bad > 0 -- byle jak dokręcone koło nie trafia do tabeli
@@ -3093,8 +3127,16 @@ local function completeTarget(t)
   if sim.isVRConnected and I.hand then ac.setVRHandVibration(I.hand, 0, 0.4, 0.06) end
   if t.tape then finishTape(); return end
   if R.step.kind == 'torque' then S.play(t.bad == 'strip' and 'strip' or 'click', world(t.p)) elseif R.step.kind == 'hold' then S.play('click', world(t.p), 0.7) end
+  if R.step.id == 'nutsOn' then R.lastNut = R.sel end
   local nextSel = firstOpen(R.sel)
-  if nextSel then R.sel = nextSel else finishStep() end
+  if not nextSel then finishStep() elseif not L.level.pick then R.sel = nextSel end -- na trudnym śrubę wybiera kierowca
+end
+
+function N.besideNut(i) -- śruba obok ostatnio dokręconej, a koło dokręca się na krzyż
+  if not L.level.cross or not R or R.step.id ~= 'nutsOn' then return false end
+  local done = {}
+  for k, t in ipairs(R.targets) do done[k] = t.done end
+  return L.wrongOrder(i, R.lastNut, #R.targets, done)
 end
 
 -- Wybór śruby myszą, wzrokiem albo dłonią
@@ -3216,6 +3258,7 @@ local function updateRepair(dt)
   local t = R.targets[R.sel]
   local kind = t.tape and 'hold' or R.step.kind
   if kind == 'wait' then return end
+  if t.done then if not act then R.needRelease = false end; return end -- czeka na wybór następnej śruby
   if R.needRelease and (kind ~= 'pump' or act) then
     if not act then R.needRelease = false end
     if kind ~= 'pump' then return end
@@ -3262,13 +3305,21 @@ local function updateRepair(dt)
       t.nm = (t.nm or 0) + dt * L.NM_PER_S
       t.prog = t.nm / L.NM_MAX
     end
+    if R.started and act and L.level.stop and t.nm >= (L.NM_OK + L.NM_OVER) / 2 then act = false end
     if R.started and (not act or t.nm >= L.NM_MAX) then
       R.started = false
       local s = L.nmState(t.nm)
       if s == 'none' then t.nm, t.prog = 0, 0; return end
+      if R.step.id ~= 'nutsOn' and s ~= 'ok' then -- śruby części trzeba poprawić od razu
+        t.nm, t.prog, R.needRelease = 0, 0, true
+        S.play('strip', world(t.p), 0.6)
+        say(T('again', L.NM_OK, L.NM_OVER), 2.5, RED)
+        return
+      end
+      if s == 'ok' and N.besideNut(R.sel) then s = 'cross' end
       t.bad = s ~= 'ok' and s or nil
-      say(s == 'strip' and T('strip') or T(s, math.floor(t.nm + 0.5)), 1.5, s == 'ok' and GREEN or RED)
-      local held = act
+      say(s == 'strip' and T('strip') or T(s, math.floor(t.nm + 0.5)), s == 'cross' and 3 or 1.5, s == 'ok' and GREEN or RED)
+      local held = I.act
       completeTarget(t)
       if R then R.needRelease = held end
     end
@@ -3691,6 +3742,12 @@ local function currentPrompt()
     return m and T('wait', m.name, N.jobName(R.groups[R.step.watch])) or '...', WHITE
   end
   if kind == 'fuel' then return T('fuelHold'), WHITE end
+  if t.done then return T('pickNext'), YELLOW end
+  if kind == 'torque' and L.level.blind then
+    if R.started and t.nm then return string.format('%d Nm', math.floor(t.nm + 0.5)), WHITE end
+    return T('torqueBlind', L.NM_OK, L.NM_OVER), WHITE
+  end
+  if kind == 'torque' and not R.started and not L.level.blind and N.besideNut(R.sel) then return T('besideNut'), YELLOW end
   if kind == 'torque' and R.started and t.nm and t.nm >= L.NM_OK then
     return T('release'), t.nm <= L.NM_OVER and GREEN or RED
   end
@@ -3700,7 +3757,7 @@ end
 local canOpen
 local function drawMenu(o, k)
   ui.drawRectFilled(o, vec2(o.x + PW * k, o.y + MH * k), rgbm(0.06, 0.07, 0.08, 0.92), 8 * k)
-  put(M.help and T('helpTitle', ac.getDriverName(M.help) or '?') or T('menu'), 24, 24, 14, WHITE, k, o)
+  put(M.help and T('helpTitle', ac.getDriverName(M.help) or '?') or T('menu') .. ' · ' .. T('l' .. cfg.DIFFICULTY), 24, 24, 14, WHITE, k, o)
   local count = M.sel .. '/' .. #M.rows
   put(count, 20, PW - 24 - ui.measureDWriteText(count, 20 * k).x / k, 17, GREY, k, o)
   for n = 0, MENU_ROWS - 1 do
@@ -3791,7 +3848,7 @@ local function drawPanel(o, k)
   local w = PW - 48
   bar(24, 112, w, 14, rgbm(1, 1, 1, 0.15), k, o)
   if st.kind == 'torque' and not t.tape then
-    bar(24 + w * L.NM_OK / L.NM_MAX, 112, w * (L.NM_OVER - L.NM_OK) / L.NM_MAX, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o)
+    if not L.level.blind then bar(24 + w * L.NM_OK / L.NM_MAX, 112, w * (L.NM_OVER - L.NM_OK) / L.NM_MAX, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o) end
     bar(24, 116, w * math.min(1, t.prog), 6, WHITE, k, o)
   else bar(24, 112, w * math.min(1, t.prog), 14, GREEN, k, o) end
 
@@ -3990,7 +4047,7 @@ function script.draw3D()
       render.circle(p + dir * 0.001, dir, size * 0.74, rgbm(0.05, 0.05, 0.06, 0.95), nil, true)
       if t.prog > 0 then
         local c = GREEN
-        if R.step.kind == 'torque' and not t.done then c = t.nm < L.NM_OK and WHITE or t.nm <= L.NM_OVER and GREEN or RED
+        if R.step.kind == 'torque' and not t.done then c = (L.level.blind or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED
         elseif t.bad then c = RED end
         render.circle(p + dir * 0.002, dir, size * 0.7 * math.sqrt(math.min(1, t.prog)), c, nil, true)
       end
