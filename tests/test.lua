@@ -539,6 +539,17 @@ boot(); do
   E.net.status.cb(E.others[1], { state = 0, step = 0, idx = 0, at = 0, total = 0, act = 0, wheels = 0, secs = 0 }); run(0.2); check('mechanik innego gracza znika', alive.dead)
 end
 
+-- bolid: łączenie nosa, wahacze i tylne skrzydło
+do
+  check('wahacze', L.isArm({ 'G_ARM_LOWER_LF', 'SUSP_ARM_LF1' }) and L.isArm({ 'SUSP_LF_UPPER', 'SUP_UPPER_LF' }) and not L.isArm({ 'G_HUB_LF', 'SUSP_LF', 'HUB_LF' }) and not L.isArm({ 'BODY' }))
+  local function p(x0, x1, y0, y1, z0, z1) return { x0 = x0, x1 = x1, y0 = y0, y1 = y1, z0 = z0, z1 = z1, area = 0.5, tris = {}, mesh = {} } end
+  local nose, tub = p(-0.2, 0.2, 0.2, 0.5, 1.45, 2.2), p(-0.3, 0.3, 0.1, 0.7, -1, 1.9)
+  local r, info = L.pickEnd({ nose, tub }, { k = 1, axle = 1.3, rad = 0.33, fallback = 0.5, open = true, joint = 1.43, width = 1.8 }); check('nos bolidu', r[nose] == 'all' and r[tub] == 'cut' and info.z == 1.43)
+  local plane, plate, box, floor = p(-0.45, 0.45, 0.85, 0.95, -2.3, -2.1), p(0.44, 0.47, 0.35, 0.95, -2.3, -1.9), p(-0.05, 0.05, 0.35, 0.6, -2.3, -1.9), p(-0.6, 0.6, 0.05, 0.2, -2.3, -1.6)
+  local w = L.pickWing({ plane, plate, box, floor }, { axle = 1.7, wheelY = 0.32, width = 1.8, open = true }); check('tylne skrzydło bolidu', w[plane] and w[plate] and not w[box] and not w[floor])
+  check('skrzydło zwykłego auta bez zmian', L.pickWing({ plane }, { axle = 1.7, wheelY = 0.32, width = 1.8 }) == nil)
+end
+
 -- trzy monitory: punkty na ekranie, a gdy gra źle liczy miejsce, zostaje podgląd i punkty 3D
 for _, mode in ipairs({ 'dobrze', 'tylko środkowy', 'wcale' }) do
   boot(); E.sim.isTripleMode, E.sim.windowWidth, E.dots, E.rings = true, 5760, {}, 0

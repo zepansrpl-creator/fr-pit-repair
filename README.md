@@ -1,4 +1,4 @@
-# FR Pit Repair 0.9.0 (wersja testowa)
+# FR Pit Repair 0.10.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -132,7 +132,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm). Jedna ź
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.9.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.10.0 loaded`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -163,6 +163,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] Auta V8 mają jedną centralną śrubę, MX-5 cztery.
 - [ ] Na trzech monitorach widać punkty na kole i podgląd śrub obok panelu.
 - [ ] Podnośnik unosi oba koła jednej strony i auto stoi spokojnie, także z obiema stronami w górze.
+- [ ] W bolidzie nos schodzi razem ze skrzydłem, a tylne skrzydło w całości.
 
 ## Znane ograniczenia
 
@@ -175,6 +176,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.10.0**: bolidy: nos schodzi w całości razem z przednim skrzydłem, śruby są na łączeniu nosa z kadłubem; tylne skrzydło z płytami bocznymi wymienia się osobno (sprawdzone na modelach sześciu bolidów).
 - **0.9.0**: podnośnik unosi całą stronę auta, więc przy dwóch kołach po tej samej stronie podnosi się raz, a przy czterech dwa razy; kolega bierze drugie koło podniesionej strony bez pompowania; po przerwaniu między kołami skrypt każe opuścić auto; do tabeli liczy się czas pracy przy kole, bez podnoszenia i opuszczania.
 - **0.8.0**: przy aucie pracuje widoczny mechanik (model z gry): kręci kluczem albo pistoletem, zdejmuje i przenosi koło, zderzak, spojler i szybę, pompuje podnośnik; liczba i miejsce śrub odczytane z modelu koła, więc auta z centralną śrubą mają jedną; na trzech monitorach punkty rysowane na ekranie i dodatkowy podgląd śrub obok panelu.
 - **0.7.0**: kolega z zespołu może robić osobną pracę przy Twoim aucie; tabela najszybszych napraw na stronie internetowej.

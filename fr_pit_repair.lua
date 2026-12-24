@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.9.0'
+local VERSION = '0.10.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -615,11 +615,19 @@ function L.pickWing(list, g)
   local best
   for _, s in ipairs(list) do
     local mid = -(s.z0 + s.z1) / 2
-    if not s.light and mid > g.axle + 0.1 and s.x1 - s.x0 > g.width * 0.62 and s.y1 - s.y0 < 0.35 and s.z1 - s.z0 < 0.5
+    if not s.light and mid > g.axle + 0.1 and s.x1 - s.x0 > g.width * (g.open and 0.36 or 0.62) and s.y1 - s.y0 < 0.35 and s.z1 - s.z0 < 0.5
       and s.y0 > g.wheelY + 0.3 and s.area > 0.15 and (not best or s.y1 > best.y1) then best = s end
   end
   if not best then return nil end
   local r = {}
+  if g.open then -- bolid: całe skrzydło z płytami bocznymi i wspornikami, bez skrzyni i zderzaka w środku
+    local x0, x1, z0, z1 = best.x0 - 0.06, best.x1 + 0.06, best.z0 - 0.35, math.min(best.z1 + 0.46, -g.axle + 0.1)
+    for _, s in ipairs(list) do
+      local core = math.max(s.x1, -s.x0) < 0.16 and s.y1 < best.y0 - 0.12
+      if s.x0 > x0 and s.x1 < x1 and s.z0 > z0 and s.z1 < z1 and s.y1 < best.y1 + 0.2 and s.y0 > g.wheelY - 0.12 and s.y1 > g.wheelY + 0.12 and not core and not s.light then r[s] = 'all' end
+    end
+    return r
+  end
   for _, s in ipairs(list) do
     if s.x0 > best.x0 - 0.08 and s.x1 < best.x1 + 0.08 and s.z0 > best.z0 - 0.15 and s.z1 < best.z1 + 0.15
       and s.y0 > best.y0 - 0.5 and s.y1 > best.y0 - 0.02 and s.y1 < best.y1 + 0.15 then r[s] = 'all' end
@@ -630,7 +638,7 @@ end
 -- Zderzak: osobne panele przed osią schodzą w całości, a z reszty karoserii wycinamy dolny fragment
 -- g = { k = 1 przód / -1 tył, axle, rad, y = wysokość z ustawień albo nil, fallback, open = auto z odkrytymi kołami, width }
 function L.pickEnd(list, g, taken)
-  local zone, y = g.axle + g.rad + 0.03, g.y
+  local zone, y = g.joint or g.axle + g.rad + 0.03, g.y
   local function ends(s) if g.k > 0 then return s.z0, s.z1 end return -s.z1, -s.z0 end
   if g.open then y = 99
   elseif not y then
@@ -670,6 +678,16 @@ function L.isBodywork(path)
     end
   end
   return true
+end
+
+-- Wahacze i drążki, czyli to, co łączy przednie zawieszenie z kadłubem
+function L.isArm(path)
+  local arm = false
+  for _, n in ipairs(path) do
+    for _, w in ipairs({ 'WHEEL', 'HUB', 'DISC', 'RIM', 'TYRE', 'CALIP', 'COCKPIT', 'DRIVER', 'STEER_HR', 'STEER_LR' }) do if n:find(w, 1, true) then return false end end
+    if n:find('SUSP') or n:find('^ARM') or n:find('^SUP_') then arm = true end
+  end
+  return arm
 end
 
 -- Lampy i ich szyby (pomagają ustalić wysokość cięcia)
@@ -1178,6 +1196,7 @@ local function getPart(id)
       end)
       p.main = p.all
     end
+  elseif id == 'z0' and cw.isOpenWheeler and cfg.CUT_BUMPERS ~= 0 and F.named ~= cw.index then -- bolid: nos schodzi razem ze skrzydłem, więc wycinamy go z modelu
   elseif id == 'z0' or id == 'z1' or id == 'wing' then
     local names = '{ ' .. (id == 'z0' and cfg.FRONT_PART or id == 'z1' and cfg.REAR_PART or cfg.WING_PART) .. ' }'
     collect(p.all, root:findNodes(names):findMeshes('?'))
@@ -1274,7 +1293,12 @@ local function makeTargets(st)
     local many = st.id == 'boltsOff' or st.id == 'boltsOn'
     if st.idx < 2 then
       local z = c.z + (st.idx == 0 and 1 or -1) * (d.z / 2 - 0.1)
-      if many then for _, k in ipairs({ -0.36, -0.12, 0.12, 0.36 }) do add(vec3(k * d.x, c.y, z)) end else add(vec3(0, c.y, z)) end
+      local e = st.idx == 0 and F.nose()
+      if many and e then -- dwie śruby z każdej strony nosa
+        for _, q in ipairs({ { 1, 0.75 }, { 1, 0.3 }, { -1, 0.3 }, { -1, 0.75 } }) do add(vec3(q[1] * (e.x + 0.015), e.y0 + (e.y1 - e.y0) * q[2], e.z + 0.04)) end
+        many = nil
+      end
+      if many then for _, k in ipairs({ -0.36, -0.12, 0.12, 0.36 }) do add(vec3(k * d.x, c.y, z)) end elseif many == false then add(vec3(0, c.y, z)) end
       if st.tape then add(vec3(0, c.y - 0.22, z), true) end
     else
       local _, left = wheelLocal(0)
@@ -1315,6 +1339,8 @@ local function eyeLocal(st)
   elseif st.at == 'zone' and st.idx < 2 then
     local k = st.idx == 0 and 1 or -1
     local z = c.z + k * d.z / 2
+    local e = st.idx == 0 and (st.id == 'boltsOff' or st.id == 'boltsOn') and F.nose()
+    if e then return vec3(0.35, e.y1 + 1.5, e.z + 1.5), vec3(0, (e.y0 + e.y1) / 2, e.z + 0.1) end
     if st.id == 'partOff' or st.id == 'partOn' then return vec3(0.7, c.y + 1, z + k * 3), vec3(-0.75, c.y - 0.1, z) end
     if F.seen() then return vec3(-1, c.y + 0.85, z + k * 1.9), vec3(0.1, c.y, z) end
     return vec3(0.35, c.y + 0.75, z + k * 1.7), vec3(0, c.y, z)
@@ -1399,6 +1425,13 @@ local function scan()
     if not body and not lamp then
       skipped = skipped + 1
       sample = sample or table.concat(whole, ' < ')
+      if L.isArm(inside) then -- nos bolidu łączy się z kokpitem tuż przed mocowaniem przedniego zawieszenia
+        local verts = ref:getVertices()
+        if verts and verts:size() > 0 then
+          local xs, ys, zs = carVerts(ref, verts)
+          for v = 0, verts:size() - 1 do if math.abs(xs[v]) < 0.3 and zs[v] < lw.z + 0.45 then model.arms = math.max(model.arms or -99, zs[v]) end end
+        end
+      end
     else
       local verts, inds = ref:getVertices(), ref:getIndices()
       if verts and inds and verts:size() > 0 then
@@ -1423,6 +1456,7 @@ local function scan()
     end
   end
   model.front, model.rear = lw.z, -rw.z
+  if not model.arch then model.joint = math.max(lw.z + 0.1, math.min(lw.z + 0.38, (model.arms or lw.z + 0.12) + 0.03)) end
   model.wheelY = rw.y
   model.width = cw.aabbSize.x
   log(string.format('model: %d meshes, %d skipped by name, %d panels, open wheels %s, e.g. %s', all:size(), skipped, #model.list, tostring(not model.arch), tostring(sample)))
@@ -1446,13 +1480,13 @@ local function getCut(id)
       local list = {}
       for _, s in ipairs(all.list) do if s.mesh.file == f then list[#list + 1] = s end end
       local function radius(i) local q = cw.wheels[i].tyreRadius; return q and q > 0.1 and q or 0.32 end
-      local wing = #getPart('wing').all == 0 and all.arch and L.pickWing(list, { axle = all.rear, wheelY = all.wheelY, width = all.width }) or nil
+      local wing = #getPart('wing').all == 0 and L.pickWing(list, { axle = all.rear, wheelY = all.wheelY, width = all.width, open = not all.arch }) or nil
       if id == 'wing' then picked = wing or {}
       else
         local front = id == 'z0'
         local own = front and cfg.FRONT_CUT_M or cfg.REAR_CUT_M
         picked, info = L.pickEnd(list, { k = front and 1 or -1, axle = front and all.front or all.rear, rad = radius(front and 0 or 2), y = own > 0 and own or nil,
-          fallback = front and 0.5 or 0.6, open = not all.arch, width = all.width }, not front and wing or nil)
+          fallback = front and 0.5 or 0.6, open = not all.arch, joint = front and all.joint or nil, width = all.width }, not front and wing or nil)
         if not front then
           for _, ref in ipairs(getPart('wing').all) do for s in pairs(picked) do if s.mesh.name == ref:name() then picked[s] = nil end end end
         end
@@ -1486,7 +1520,7 @@ local function getCut(id)
         end
       end
       for _, x in pairs(cells) do seen = seen + 1; if x.cut then body = body + 1 end end
-      local onlyWhole = info and body < seen * (all.arch and 0.1 or 0.25)
+      local onlyWhole = info and body < seen * (all.arch and 0.1 or 0.25) and not (id == 'z0' and all.joint)
       for m, list2 in pairs(by) do
         local inPiece, piece, others = {}, {}, {}
         for _, q in ipairs(list2) do
@@ -1517,6 +1551,12 @@ local function getCut(id)
             names[#names + 1] = m.name
             for _, v in ipairs(piece) do
               local x, y, z, q = m.xs[v], m.ys[v], m.zs[v], c.box
+              if id == 'z0' and all.joint and z < all.joint + 0.15 and math.abs(x) < 0.36 and y > 0.1 then -- przekrój nosa na łączeniu
+                local e = c.edge or { x = 0, y0 = 9, y1 = -9, z = all.joint }
+                c.edge = e
+                e.y0, e.y1 = math.min(e.y0, y), math.max(e.y1, y)
+                e[#e + 1] = { math.abs(x), y }
+              end
               if x < q.x0 then q.x0 = x end; if x > q.x1 then q.x1 = x end
               if y < q.y0 then q.y0 = y end; if y > q.y1 then q.y1 = y end
               if z < q.z0 then q.z0 = z end; if z > q.z1 then q.z1 = z end
@@ -1526,6 +1566,11 @@ local function getCut(id)
       end
       if f == best and info then log(string.format('cut %s: line z %.2f y %.2f, body share %.2f%s', id, info.z, info.y, body / math.max(1, seen), onlyWhole and ' (skipped)' or '')) end
     end
+    if c.edge then -- szerokość samego nosa, bez łopatek zwisających pod nim
+      local e = c.edge
+      for _, q in ipairs(e) do if q[2] > (e.y0 + e.y1) / 2 then e.x = math.max(e.x, q[1]) end end
+      e.y0 = math.max(e.y0, e.y1 - 0.3)
+    end
     log('cut ' .. id .. ': ' .. total .. ' triangles from ' .. #names .. ' meshes, model ' .. tostring(best) .. ': ' .. table.concat(names, ', '))
     if total >= 60 then cuts[id] = c end
   end)
@@ -1533,7 +1578,16 @@ local function getCut(id)
   return cuts[id] or nil
 end
 
-local function hasPart(id) return #getPart(id).all > 0 or getCut(id) ~= nil end
+local function hasPart(id)
+  if id == 'z0' and cw.isOpenWheeler and #getPart(id).all == 0 and not getCut(id) and F.named ~= cw.index then F.named, parts.z0 = cw.index, nil end -- nie da się wyciąć: zostaje samo skrzydło, jeśli ma swoją nazwę
+  return #getPart(id).all > 0 or getCut(id) ~= nil
+end
+
+function F.nose() -- łączenie nosa bolidu z kadłubem: { x, y0, y1, z } albo nil
+  local c = #getPart('z0').all == 0 and getCut('z0')
+  local e = c and c.edge
+  return e and e.x > 0.05 and e.y1 > e.y0 and e or nil
+end
 
 -- Wymiary części w układzie auta: gdzie są śruby i jak położyć ją na ziemi
 function partBox(id)
@@ -1624,7 +1678,7 @@ local function takePartOff(id)
     -- zderzaki lądują po jednej stronie auta, spojler i szyba po drugiej
     local rest = hub + carDir(0, 0, k) * (bumper and 0.35 or 0) + carDir(1, 0, 0) * ((bumper and -1 or 1) * (d.x / 2 + (b.x1 - b.x0) / 2 + 0.25))
     rest.y = hub.y - (cw.bodyTransform:transformPoint(vec3(0, b.y0, (b.z0 + b.z1) / 2)).y - groundY()) + 0.01
-    local w = { nodes = {}, hub = hub, out = out, pull = 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
+    local w = { nodes = {}, hub = hub, out = out, pull = id == 'z0' and F.nose() and 0.6 or 0.45, rest = rest, axis = vec3(0, 1, 0), angle = 0.3 * k, t = 0, dir = 1 }
     local half = carDir(1, 0, 0) * math.min(0.42, (b.x1 - b.x0) * 0.32)
     w.hold = { hub + half + out * 0.04, hub - half + out * 0.04 }
     w.onBack = function() dropLoose(id); setPart(id, true) end
@@ -2420,6 +2474,11 @@ function F.plan(st, t, act, prog, jk, own)
         local r = math.sin(now * 5) * 0.16
         grab(t + n * 0.03 + (front and vec3(r, 0, 0) or vec3(0, 0, r)), t + n * 0.03 + (front and vec3(0.2, 0.05, 0) or vec3(0, 0.05, 0.2)))
       else j.tool, j.nut, j.n = 'wrench', t, n end
+      if st.nose and not st.tapeNow then -- bolid: mechanik staje obok przedniego skrzydła i sięga do łączenia nosa
+        local s = t.x > 0 and 1 or -1
+        j.n, j.kneel = vec3(s, 0, 0), 0
+        j.x, j.z = s * math.max(0.62, d.x / 2 - 0.1), t.z + 0.42
+      end
     elseif id == 'panel' then
       local r = act and math.abs(math.sin(now * 9)) * 0.12 or 0.05
       grab(t + n * r, t + (front and vec3(0.25, 0, 0) or vec3(0, 0, 0.25)))
@@ -2468,7 +2527,11 @@ function F.update(f, j, dt, hideBody)
   if not f.x then f.x, f.z = j.x + (j.x > c.x and 0.5 or -0.5), j.z; f.yaw = math.atan2(j.look.x - f.x, j.look.z - f.z) end
   -- dojście na miejsce, naokoło auta
   local a = { x = f.x - c.x, z = f.z - c.z }
-  local goal = L.around(a, { x = j.x - c.x, z = j.z - c.z }, d.x / 2 + 0.12, d.z / 2 + 0.12)
+  local bx, bz, tx, tz = d.x / 2 + 0.12, d.z / 2 + 0.12, math.abs(j.x - c.x), math.abs(j.z - c.z)
+  if tx < bx and tz < bz then -- staje przy samym aucie, np. obok nosa bolidu: obrys zwężamy tak, żeby dało się tam dojść
+    if tx / bx > tz / bz then bx = math.max(0.3, tx - 0.02) else bz = math.max(0.3, tz - 0.02) end
+  end
+  local goal = L.around(a, { x = j.x - c.x, z = j.z - c.z }, bx, bz)
   local all = 0
   do local q = a; for _, g in ipairs(goal) do all = all + math.sqrt((g.x - q.x) ^ 2 + (g.z - q.z) ^ 2); q = g end end
   local far = all > (f.walking and 0.12 or 0.7)
@@ -2585,6 +2648,7 @@ function F.frame(dt)
         keep.me = true
         local t = R.targets[R.sel]
         R.step.tapeNow = t.tape
+        R.step.nose = R.step.at == 'zone' and R.step.idx == 0 and F.nose() ~= nil
         F.update(f, F.plan(R.step, t.p, R.started, t.prog, J, true), dt, sim.isVRConnected)
       end
     elseif R and F.list.me then keep.me = true; F.list.me.hl = nil; F.rest(F.list.me) end
