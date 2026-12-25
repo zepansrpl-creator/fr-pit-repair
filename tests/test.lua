@@ -144,6 +144,7 @@ local function boot(opt)
       if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } end
       return meshSet(r)
     end
+    function s:createBoundingSphereNode(id, rad) if opt.nosphere then return nil end E.sphere = rad; return s:createNode(id) end
     function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque') or id:find('glue'); local where = own and E.crew or E.copies; where[#where + 1] = n
       function n:loadKN5Async(file, f) -- szkielet mechanika: SKEL = { { nazwa, numer rodzica, wiersze } }
         E.kn5 = E.kn5 or {}; E.kn5[#E.kn5 + 1] = file
@@ -564,6 +565,14 @@ do -- ścieżka modelu mechanika: najpierw względem folderu gry, potem inne zap
   local function count() local simple, full = 0, 0; for _, c in ipairs(E.crew) do if not c.dead then if c.id:find('crewBody') then simple = simple + 1 elseif c.refs then full = full + 1 end end end return simple, full end
   boot({ late = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); local a, b = count(); check('pobieranie: bez postaci', a == 0 and b == 0); run(20); a, b = count(); check('długo: prosta postać', a > 0 and b == 0); E.lateModel(); run(1); a, b = count(); check('po pobraniu: właściwa', a == 0 and b == 1)
   boot({ nomodel = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); a, b = count(); check('paczka nie działa: loadRemoteModel', b == 1)
+end
+do -- widoczność i omijanie auta
+  boot(); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); check('mechanik ma kulę obrysu', E.sphere == 3)
+  boot({ nosphere = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('starsza gra: zwykły węzeł', n == 1)
+  local G, bones = L.G, {}; for i, b in ipairs(SKEL) do local m = {}; for q = 1, 4 do local v = b.rows[q]; m[#m + 1], m[#m + 2], m[#m + 3] = v.x, v.y, v.z end; bones[i] = { name = b[1], parent = b[2], m = m } end
+  local g = G.rig(bones); local pose = { lead = 'L', kneel = 1, step = 0, stride = 0, left = vec3(0.1, 0.35, 0.75), right = vec3(-0.1, 0.45, 0.75), look = vec3(0, 0.3, 0.8), wallN = vec3(0, 0, -1), wallD = -0.45 }
+  G.solve(g, pose); local h = g.world[g.at.Head]; check('głowa przed autem: ' .. h[12] .. ' ' .. (pose.inside or -9), h[12] + 0.1 < 0.45 + math.max(0, pose.inside))
+  pose.wallN = nil; pose.inside = nil; G.solve(g, pose); check('bez ściany pochyla się dalej', g.world[g.at.Head][12] >= h[12] - 0.001)
 end
 do -- wybór z okna pit stopu gry
   local tyres = { { idx = 0 }, { idx = 1 }, { idx = 2 } }

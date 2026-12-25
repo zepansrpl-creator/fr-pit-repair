@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.15.0'
+local VERSION = '0.15.1'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -1378,6 +1378,7 @@ function G.solve(g, pose)
   -- pochylamy się tylko tyle, ile trzeba, żeby obie dłonie dosięgły celu
   local pelvis, hipRot, back, chest, hips
   local lean, shift, low = pose.kneel * 0.35, 0, 0
+  local before
   for try = 0, 14 do
     pelvis = vec3(0, mix(joint('Center').y, 0.37, k) - low, mix(joint('Center').z, 0.02, k) + shift)
     hipRot = G.pitch(lean * 0.35, yaw * 0.3)
@@ -1391,6 +1392,18 @@ function G.solve(g, pose)
       far = math.max(far, d:length() - reach)
     end
     pose.short = far
+    if pose.wallN then -- nie pochyla się dalej, niż pozwala bok auta
+      local top = chest + G.dir(back, vec3(0, joint('Head').y - joint('Cest').y + 0.05, 0.04))
+      local inside = pose.wallD + 0.19 - pose.wallN:dot(top)
+      inside = math.max(inside, pose.wallD + 0.16 - pose.wallN:dot(chest))
+      if before and inside > 0 and inside > before.inside then
+        pelvis, hipRot, hips, spine, chest, back, lean, pose.short, pose.inside = unpack(before)
+        put('Center', hipRot, pelvis); put('Hips', spine, hips); put('Cest', back, chest)
+        break
+      end
+      pose.inside = inside
+      before = { pelvis, hipRot, hips, spine, chest, back, lean, far, inside, inside = inside }
+    end
     put('Center', hipRot, pelvis); put('Hips', spine, hips); put('Cest', back, chest)
     if far <= 0 then break end
     lean = math.min(1.25, lean + 0.07)
@@ -3240,14 +3253,18 @@ function F.makeTools(f)
   F.material = m
   local steel, dark, red = rgbm(0.55, 0.57, 0.6, 1), rgbm(0.05, 0.05, 0.05, 1), rgbm(0.6, 0.04, 0.02, 1)
   local function rod(w, id, a, b, r, color) local v, n = L.tubes({ { a, b } }, r); addShape(w, id, m, v, n, color) end
+  local w
   for id, t in pairs({ wrench = { 0.36, steel }, torque = { 0.5, red } }) do
-    local w = { nodes = {}, len = t[1] }
+    w = { nodes = {}, len = t[1] }
     f.tools[id] = w
     rod(w, id, vec3(0, 0, -0.012), vec3(0, 0, 0.075), 0.0155, steel)
     rod(w, id, vec3(0, -0.03, 0.075), vec3(0, t[1] * 0.68, 0.075), id == 'torque' and 0.013 or 0.0095, steel)
     rod(w, id, vec3(0, t[1] * 0.66, 0.075), vec3(0, t[1], 0.075), 0.0165, id == 'torque' and t[2] or dark)
   end
-  local w = { nodes = {}, len = 0.15 } -- pistolet do kleju: dysza, tuba i rękojeść
+  w = { nodes = {}, len = 0 } -- przedłużka: pręt o długości 1, skracany do potrzebnej
+  f.tools.ext = w
+  rod(w, 'wrenchExt', vec3(0, 0, 0), vec3(0, 0, 1), 0.0085, steel)
+  w = { nodes = {}, len = 0.15 } -- pistolet do kleju: dysza, tuba i rękojeść
   f.tools.glue = w
   rod(w, 'glue', vec3(0, 0, 0), vec3(0, 0, 0.07), 0.008, dark)
   rod(w, 'glue', vec3(0, 0, 0.07), vec3(0, 0, 0.29), 0.027, steel)
@@ -3360,8 +3377,13 @@ function F.get(key)
     return f
   end
   local ok, err = pcall(function()
-    f.root = ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
-    f.root:getTransformationRaw():set(F.mat(F.AWAY))
+    -- Obrys zwykłego węzła gra liczy raz, przy wczytaniu, i potem ukrywa postać, która odeszła w inne miejsce.
+    -- Węzeł z kulą obrysu przesuwa ją razem z mechanikiem.
+    local fine, node = pcall(function() return ac.findNodes('carsRoot:yes'):createBoundingSphereNode('frpr_crew_' .. key, 3) end)
+    f.root = fine and node or ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
+    if not (fine and node) then log('mechanic: no bounding sphere node') end
+    local q = cw.position
+    f.root:getTransformationRaw():set(F.mat({ 1, 0, 0, 0, 1, 0, 0, 0, 1, q.x, q.y - 0.5, q.z })) -- przy aucie, a nie daleko pod ziemią
     f.root:loadKN5Async(F.PATHS[f.src], function(e, loaded)
       if f.dead then return end
       local fine, why = pcall(function()
@@ -3607,7 +3629,24 @@ function F.plan(st, t, act, prog, jk, own)
     elseif st.at == 'glass' then j.x, j.z = math.max(d.x / 2 + 0.3, q.x + 0.4), q.z + 0.1 end
     j.kneel = q.y > 0.75 and 0 or 1
   end
+  if not j.lie then j.wall = F.wall(st) end
   return j
+end
+
+-- Bok albo przód auta jako ściana, za którą nie wchodzi głowa ani tułów: { punkt, kierunek od auta }
+function F.wall(st)
+  local c, d = cw.aabbCenter, cw.aabbSize
+  if st.at == 'wheel' or st.at == 'toe' or st.at == 'under' and st.id:find('^stand') then
+    local p, s, w = wheelLocal(st.idx)
+    return { vec3(p.x + s * (w / 2 + 0.05), p.y, p.z), vec3(s, 0, 0) }
+  elseif st.at == 'zone' and st.idx >= 2 then
+    local p, s, w = wheelLocal(0)
+    local k = st.idx == 2 and s or -s
+    return { vec3(k * (math.abs(p.x) + w / 2 + 0.05), p.y, c.z), vec3(k, 0, 0) }
+  elseif st.at == 'zone' then
+    local k = st.idx == 0 and 1 or -1
+    return { vec3(c.x, c.y, c.z + k * (d.z / 2 - 0.05)), vec3(0, 0, k) }
+  end
 end
 
 function F.update(f, j, dt, hideBody)
@@ -3643,6 +3682,11 @@ function F.update(f, j, dt, hideBody)
   ahead = vec3(ahead.x, 0, ahead.z):normalize()
   local at = world(vec3(f.x, 0, f.z))
   local up = vec3(0, 1, 0)
+  local wall = j.wall and not j.lie and { p = world(j.wall[1]), n = carDir(j.wall[2].x, 0, j.wall[2].z) }
+  if wall then wall.n = vec3(wall.n.x, 0, wall.n.z):normalize() end
+  f.push = wall and f.push or math.max(0, (f.push or 0) - dt)
+  if wall then f.pushN = wall.n end
+  if f.pushN and f.push > 0 then at = at + f.pushN * f.push end
   local root = G.rows(G.cross(up, ahead), up, ahead, vec3(at.x, ground, at.z))
   f.lie = math.max(0, math.min(1, (f.lie or 0) + (j.lie and not far and 1 or -1) * dt * 1.6))
   if f.lie > 0 then -- kładzie się na plecach i wjeżdża głową pod auto
@@ -3665,7 +3709,7 @@ function F.update(f, j, dt, hideBody)
 
   -- narzędzie i dłonie
   local k = 1 - math.exp(-16 * dt)
-  local tool, m = j.tool, nil
+  local tool, m, ext = j.tool, nil, nil
   local hl, hr
   local walkArm = math.sin(f.step) * 0.16 * math.min(1, f.pace)
   if far then
@@ -3692,6 +3736,15 @@ function F.update(f, j, dt, hideBody)
         arm = arm:normalize()
         local swing = 0
         if tool == 'glue' then swing = 0 elseif j.act then swing = tool == 'torque' and 1.5 * math.min(1, j.prog or 0) - 0.5 or 0.42 * math.sin(f.t * 11) elseif tool == 'torque' then swing = -0.5 end
+        if wall and tool ~= 'glue' then -- śruba w głębi: przedłużka, żeby ręce zostały na zewnątrz
+          local deep = (wall.p - nut):dot(n) - 0.09
+          if deep > 0.04 then
+            local e = math.min(0.5, deep)
+            local x = G.cross(arm, n)
+            ext = F.mat({ x.x, x.y, x.z, arm.x, arm.y, arm.z, n.x * e, n.y * e, n.z * e, nut.x + n.x * 0.05, nut.y + n.y * 0.05, nut.z + n.z * 0.05 })
+            nut = nut + n * e
+          end
+        end
         f.swing = (f.swing or 0) + (swing - (f.swing or 0)) * (1 - math.exp(-20 * dt))
         local y = arm * math.cos(f.swing) + G.cross(n, arm) * math.sin(f.swing)
         m = G.rows(G.cross(y, n), y, n, nut)
@@ -3701,6 +3754,10 @@ function F.update(f, j, dt, hideBody)
       end
     end
   elseif not far then hl, hr = j.left, j.right end
+  if wall and not far and not tool then -- część głęboko w aucie: dłonie sięgają po nią, ale nie dalej niż na przedramię
+    local function out(p) local deep = (wall.p - p):dot(wall.n) - 0.26; return deep > 0 and p + wall.n * deep or p end
+    hl, hr = out(hl), out(hr)
+  end
   -- żeby ręce się nie krzyżowały
   hl, hr = G.point(back, hl), G.point(back, hr)
   if tool ~= 'gun' and not far then
@@ -3721,8 +3778,8 @@ function F.update(f, j, dt, hideBody)
     end
   end
   for id, w in pairs(f.tools) do
-    local x = id == tool and m or F.AWAY
-    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(x)) end
+    local x = id == 'ext' and ext or F.mat(id == tool and m or F.AWAY)
+    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(x) end
   end
   if not f.rig then return end
   if hideBody then F.hide(f); return end
@@ -3730,7 +3787,15 @@ function F.update(f, j, dt, hideBody)
   if f.kneel < 0.1 or not f.lead then f.lead = j.lead or 'R' end
   local pose = { lead = f.lead, kneel = f.kneel * f.kneel * (3 - 2 * f.kneel), step = f.step, stride = math.min(1, f.pace / 1.2), left = f.hl, right = f.hr,
     look = far and vec3(0, 1.4, 2) or G.point(back, tool and m and vec3(m[10], m[11], m[12]) or (G.point(root, f.hl) + G.point(root, f.hr)) * 0.5) }
+  if wall and not far then
+    pose.wallN = G.dir(back, wall.n)
+    pose.wallD = pose.wallN:dot(G.point(back, wall.p))
+  end
   local set = G.solve(f.rig, pose)
+  if pose.wallN then -- odsuwa się, aż głowa i barki są poza autem; wraca, gdy ma miejsce
+    local want = math.max(0, math.min(0.5, f.push + (pose.inside or 0)))
+    f.push = f.push + (want - f.push) * (1 - math.exp(-(want > f.push and 12 or 3) * dt))
+  end
   local gun = f.rig.at.AIRGUN
   if gun then
     local parent = f.rig.world[f.rig.bones[gun].parent]
