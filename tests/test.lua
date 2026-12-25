@@ -144,7 +144,7 @@ local function boot(opt)
       if f == 'ROOT' and x:find('FRONT') and E.bumper then r[1] = { 'FRONT', {}, vec3(), { vec3(0, 0.3, 2.2), vec3(1, 0.3, 2.2), vec3(0, 0.4, 2.2) }, { 0, 1, 2 }, 80 } end
       return meshSet(r)
     end
-    function s:createBoundingSphereNode(id, rad) if opt.nosphere then return nil end E.sphere = rad; return s:createNode(id) end
+    function s:createBoundingSphereNode(id, rad) if opt.nosphere then return nil end E.sphere = rad; local n = s:createNode(id); function n:createNode(...) return s:createNode(...) end; return n end
     function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque') or id:find('glue'); local where = own and E.crew or E.copies; where[#where + 1] = n
       function n:loadKN5Async(file, f) -- szkielet mechanika: SKEL = { { nazwa, numer rodzica, wiersze } }
         E.kn5 = E.kn5 or {}; E.kn5[#E.kn5 + 1] = file
@@ -567,7 +567,10 @@ do -- ścieżka modelu mechanika: najpierw względem folderu gry, potem inne zap
   boot({ nomodel = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); a, b = count(); check('paczka nie działa: loadRemoteModel', b == 1)
 end
 do -- widoczność i omijanie auta
-  boot(); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); check('mechanik ma kulę obrysu', E.sphere == 3)
+  boot(); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); check('mechanik przy węźle auta', E.sphere == nil);
+  boot({ cfg = { TEST_MODE = 1 } }); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); E.click = L.TEXT.PL.testWay:format(1, 3); E.test(); E.click = nil; run(3)
+  do local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('przełącznik: ogromna kula, jeden mechanik', E.sphere == 1e5 and n == 1) end
+  E.click = L.TEXT.PL.testWay:format(2, 3); E.test(); E.click = nil; run(3); do local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1; check('trzeci sposób: na ziemi przy aucie', math.abs(c.m:transformPoint(vec3()).x) < 4 and c.m:transformPoint(vec3()).y > -2) end end; check('trzeci sposób', n == 1) end
   boot({ nosphere = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('starsza gra: zwykły węzeł', n == 1)
   local G, bones = L.G, {}; for i, b in ipairs(SKEL) do local m = {}; for q = 1, 4 do local v = b.rows[q]; m[#m + 1], m[#m + 2], m[#m + 3] = v.x, v.y, v.z end; bones[i] = { name = b[1], parent = b[2], m = m } end
   local g = G.rig(bones); local pose = { lead = 'L', kneel = 1, step = 0, stride = 0, left = vec3(0.1, 0.35, 0.75), right = vec3(-0.1, 0.45, 0.75), look = vec3(0, 0.3, 0.8), wallN = vec3(0, 0, -1), wallD = -0.45 }

@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.15.1'
+local VERSION = '0.15.2'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -386,7 +386,7 @@ L.TEXT = {
     testFault = 'Wywołaj awarię:', testTitle = 'FR Pit Repair: test uszkodzeń', testOn = 'Tryb testowy: włączony. Awarie: ikona „test uszkodzeń” obok.', testOff = 'Tryb testowy: wyłączony (TEST_MODE = 0)', testNone = 'Awarii nie ma na liście, bo admin ich nie włączył. Wpisz FAULTS = WSZYSTKO.', testHint = 'Tryb testowy: uszkodzenia wywołasz z ikony żarówki w czacie, „test uszkodzeń”',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
-    test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód i szybę', testRear = 'Rozbij tył', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Wszystko', testClear = 'Wyczyść uszkodzenia',
+    test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód i szybę', testRear = 'Rozbij tył', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Wszystko', testClear = 'Wyczyść uszkodzenia', testWay = 'Nie widać mechanika? Zmień rysowanie (%d/%d)',
   },
   EN = {
     title = 'Car repair', prompt = 'Your car is damaged',
@@ -445,7 +445,7 @@ L.TEXT = {
     testFault = 'Trigger a fault:', testTitle = 'FR Pit Repair: damage test', testOn = 'Test mode: on. Faults: see the "damage test" entry.', testOff = 'Test mode: off (TEST_MODE = 0)', testNone = 'No faults here because the admin has not enabled any. Set FAULTS = WSZYSTKO.', testHint = 'Test mode: cause damage from the light bulb icon in chat, "damage test"',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
-    test = 'Test (park in your own box):', testFront = 'Smash the front and windscreen', testRear = 'Smash the rear', testWheel = 'Bend the front right wheel', testAll = 'Everything', testClear = 'Clear damage',
+    test = 'Test (park in your own box):', testFront = 'Smash the front and windscreen', testRear = 'Smash the rear', testWheel = 'Bend the front right wheel', testAll = 'Everything', testClear = 'Clear damage', testWay = 'No mechanic visible? Change drawing (%d/%d)',
   },
 }
 
@@ -1768,7 +1768,7 @@ local function getPart(id)
         local ref = m:at(i)
         local c, size = ref:boundingSphere()
         local pw = c and ref:getParent():getWorldTransformationRaw()
-        return pw and keep(m, i) and size > rad * 0.7 and size < rad * 1.8 and pw:transformPoint(c):distance(w.position) < rad * 0.5
+        return pw and keep(m, i) and not tostring(m:name(i)):upper():find('^FRPR') and size > rad * 0.7 and size < rad * 1.8 and pw:transformPoint(c):distance(w.position) < rad * 0.5
       end)
       p.main = p.all
     end
@@ -2083,7 +2083,8 @@ local function scan()
   for m = 1, all:size() do
     local ref = all:at(m)
     local inside, whole = upperPath(ref)
-    local body, lamp = L.isBodywork(inside), L.isLamp(inside)
+    local ours = tostring(ref:name()):upper():find('^FRPR')
+    local body, lamp = not ours and L.isBodywork(inside), not ours and L.isLamp(inside)
     if not body and not lamp then
       skipped = skipped + 1
       sample = sample or table.concat(whole, ' < ')
@@ -2314,7 +2315,7 @@ end
 -- Dokłada siatkę do zdjętej części; base to jej położenie, gdy część jest jeszcze na aucie
 local function addMesh(w, id, base, material, verts, inds)
   local k = #w.nodes + 1
-  local node = ac.findNodes('dynamicRoot:yes'):createNode('frpr_' .. id .. '_' .. k, false)
+  local node = (w.parent or ac.findNodes('dynamicRoot:yes')):createNode('frpr_' .. id .. '_' .. k, false)
   w.nodes[k] = { node = node, base = base }
   local copy = node:createMesh('frpr_mesh_' .. id .. '_' .. k, material:materialName(), verts, inds, false, false)
   if copy then copy:assignMaterialFrom(material) end
@@ -3229,7 +3230,45 @@ function F.read(raw)
   local a, b, c, d = raw.row1, raw.row2, raw.row3, raw.row4
   return { a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z }
 end
-F.AWAY = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -200, 0 }
+-- Ukryte rzeczy są zmniejszone do ziarenka i zostają przy aucie. Odłożone daleko pod tor gra przestaje rysować
+-- także po powrocie, bo zapamiętuje, gdzie były.
+function F.speck(p) return { 0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001, p.x, p.y, p.z } end
+F.WAYS = { 'CAR', 'SPHERE', 'SCENE' }
+F.wayNo = 1
+
+-- Rodzic postaci i narzędzi w scenie gry. CAR = węzeł auta, tam gdzie model kierowcy (gra nie sprawdza jego części osobno)
+function F.parent(f)
+  if f.parent then return f.parent end
+  local way = F.WAYS[F.wayNo]
+  local ok, node = pcall(function()
+    if way == 'CAR' then
+      local n = ac.findNodes('carRoot:' .. cw.index)
+      return n and n:size() > 0 and n or nil
+    elseif way == 'SPHERE' then
+      f.sphere = ac.findNodes('carsRoot:yes'):createBoundingSphereNode('frpr_all_' .. f.key, 1e5)
+      return f.sphere
+    end
+  end)
+  if not ok or not node then
+    if way ~= 'SCENE' then log('mechanic: way ' .. way .. ' not available: ' .. tostring(node)) end
+    way, node = 'SCENE', ac.findNodes('dynamicRoot:yes')
+  end
+  f.way, f.parent = way, node
+  if way == 'CAR' then -- przeliczenie na układ węzła auta, liczone z modelu nadwozia
+    pcall(function()
+      local raw = node:findNodes('BODYTR'):getTransformationRaw()
+      if not raw then return end
+      local fix = G.mul(G.inv(F.read(cw.bodyTransform)), F.read(raw))
+      local off = math.abs(fix[1] - 1) + math.abs(fix[5] - 1) + math.abs(fix[9] - 1)
+      local move = math.abs(fix[10]) + math.abs(fix[11]) + math.abs(fix[12])
+      if off > 0.02 or move > 0.4 then f.fix = fix end
+      log(string.format('mechanic: car node offset %.3f, %.2f m', off, move))
+    end)
+  end
+  return node
+end
+function F.set(f, node, m) node:getTransformationRaw():set(F.mat(f.fix and G.mul(m, f.fix) or m)) end
+function F.away(f) local p = cw.position; return F.speck(vec3(p.x, p.y + 0.2, p.z)) end
 F.GUN = { tip = vec3(0, 0.153, 0.23), left = vec3(0.01, 0.12, -0.095), right = vec3(-0.147, 0.177, 0.016) } -- w układzie pistoletu z modelu
 
 function F.drop(key)
@@ -3240,10 +3279,11 @@ function F.drop(key)
   for _, w in pairs(f.tools) do for _, n in ipairs(w.nodes) do n.node:dispose() end end
   if f.root then f.root:dispose() end
   for _, w in ipairs(f.limbs or {}) do for _, n in ipairs(w.nodes) do n.node:dispose() end end
+  if f.sphere then f.sphere:dispose() end
 end
 function F.hide(f)
-  if f.root then f.root:getTransformationRaw():set(F.mat(F.AWAY)) end
-  for _, w in ipairs(f.limbs or {}) do for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(F.mat(F.AWAY)) end end
+  if f.root then F.set(f, f.root, F.away(f)) end
+  for _, w in ipairs(f.limbs or {}) do for _, n in ipairs(w.nodes) do F.set(f, n.node, F.away(f)) end end
 end
 
 -- Klucze: gniazdo wzdłuż z, rękojeść wzdłuż y
@@ -3255,16 +3295,16 @@ function F.makeTools(f)
   local function rod(w, id, a, b, r, color) local v, n = L.tubes({ { a, b } }, r); addShape(w, id, m, v, n, color) end
   local w
   for id, t in pairs({ wrench = { 0.36, steel }, torque = { 0.5, red } }) do
-    w = { nodes = {}, len = t[1] }
+    w = { parent = F.parent(f), nodes = {}, len = t[1] }
     f.tools[id] = w
     rod(w, id, vec3(0, 0, -0.012), vec3(0, 0, 0.075), 0.0155, steel)
     rod(w, id, vec3(0, -0.03, 0.075), vec3(0, t[1] * 0.68, 0.075), id == 'torque' and 0.013 or 0.0095, steel)
     rod(w, id, vec3(0, t[1] * 0.66, 0.075), vec3(0, t[1], 0.075), 0.0165, id == 'torque' and t[2] or dark)
   end
-  w = { nodes = {}, len = 0 } -- przedłużka: pręt o długości 1, skracany do potrzebnej
+  w = { parent = F.parent(f), nodes = {}, len = 0 } -- przedłużka: pręt o długości 1, skracany do potrzebnej
   f.tools.ext = w
   rod(w, 'wrenchExt', vec3(0, 0, 0), vec3(0, 0, 1), 0.0085, steel)
-  w = { nodes = {}, len = 0.15 } -- pistolet do kleju: dysza, tuba i rękojeść
+  w = { parent = F.parent(f), nodes = {}, len = 0.15 } -- pistolet do kleju: dysza, tuba i rękojeść
   f.tools.glue = w
   rod(w, 'glue', vec3(0, 0, 0), vec3(0, 0, 0.07), 0.008, dark)
   rod(w, 'glue', vec3(0, 0, 0.07), vec3(0, 0, 0.29), 0.027, steel)
@@ -3284,7 +3324,7 @@ function F.simpleBody(f)
   f.limbs = {}
   local red, dark, white = rgbm(0.55, 0.05, 0.04, 1), rgbm(0.04, 0.04, 0.04, 1), rgbm(0.8, 0.8, 0.8, 1)
   local function limb(bone, draw, color)
-    local w = { nodes = {}, bone = bone }
+    local w = { parent = F.parent(f), nodes = {}, bone = bone }
     F.shape(w, 'crewBody' .. bone, m, draw, color)
     f.limbs[#f.limbs + 1] = w
   end
@@ -3377,13 +3417,9 @@ function F.get(key)
     return f
   end
   local ok, err = pcall(function()
-    -- Obrys zwykłego węzła gra liczy raz, przy wczytaniu, i potem ukrywa postać, która odeszła w inne miejsce.
-    -- Węzeł z kulą obrysu przesuwa ją razem z mechanikiem.
-    local fine, node = pcall(function() return ac.findNodes('carsRoot:yes'):createBoundingSphereNode('frpr_crew_' .. key, 3) end)
-    f.root = fine and node or ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
-    if not (fine and node) then log('mechanic: no bounding sphere node') end
-    local q = cw.position
-    f.root:getTransformationRaw():set(F.mat({ 1, 0, 0, 0, 1, 0, 0, 0, 1, q.x, q.y - 0.5, q.z })) -- przy aucie, a nie daleko pod ziemią
+    f.root = F.parent(f):createNode('frpr_crew_' .. key, false)
+    local q = R and R.targets and R.targets[1] and R.step.at ~= 'wait' and world(R.targets[1].p) or cw.position
+    F.set(f, f.root, { 1, 0, 0, 0, 1, 0, 0, 0, 1, q.x, groundY(), q.z }) -- od razu tam, gdzie będzie pracował
     f.root:loadKN5Async(F.PATHS[f.src], function(e, loaded)
       if f.dead then return end
       local fine, why = pcall(function()
@@ -3741,7 +3777,7 @@ function F.update(f, j, dt, hideBody)
           if deep > 0.04 then
             local e = math.min(0.5, deep)
             local x = G.cross(arm, n)
-            ext = F.mat({ x.x, x.y, x.z, arm.x, arm.y, arm.z, n.x * e, n.y * e, n.z * e, nut.x + n.x * 0.05, nut.y + n.y * 0.05, nut.z + n.z * 0.05 })
+            ext = ({ x.x, x.y, x.z, arm.x, arm.y, arm.z, n.x * e, n.y * e, n.z * e, nut.x + n.x * 0.05, nut.y + n.y * 0.05, nut.z + n.z * 0.05 })
             nut = nut + n * e
           end
         end
@@ -3778,12 +3814,12 @@ function F.update(f, j, dt, hideBody)
     end
   end
   for id, w in pairs(f.tools) do
-    local x = id == 'ext' and ext or F.mat(id == tool and m or F.AWAY)
-    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(x) end
+    local x = id == 'ext' and ext or id == tool and m or F.speck(at + up * 0.4)
+    for _, q in ipairs(w.nodes) do F.set(f, q.node, x) end
   end
   if not f.rig then return end
   if hideBody then F.hide(f); return end
-  if f.root then f.root:getTransformationRaw():set(F.mat(root)) end
+  if f.root then F.set(f, f.root, root) end
   if f.kneel < 0.1 or not f.lead then f.lead = j.lead or 'R' end
   local pose = { lead = f.lead, kneel = f.kneel * f.kneel * (3 - 2 * f.kneel), step = f.step, stride = math.min(1, f.pace / 1.2), left = f.hl, right = f.hr,
     look = far and vec3(0, 1.4, 2) or G.point(back, tool and m and vec3(m[10], m[11], m[12]) or (G.point(root, f.hl) + G.point(root, f.hr)) * 0.5) }
@@ -3799,11 +3835,30 @@ function F.update(f, j, dt, hideBody)
   local gun = f.rig.at.AIRGUN
   if gun then
     local parent = f.rig.world[f.rig.bones[gun].parent]
-    set[gun] = tool == 'gun' and m and G.mul(G.mul(m, back), G.inv(parent)) or F.AWAY
+    set[gun] = tool == 'gun' and m and G.mul(G.mul(m, back), G.inv(parent)) or F.speck(vec3(0, 0.4, 0))
   end
-  if f.simple then for _, w in ipairs(f.limbs) do local x = F.mat(G.mul(f.rig.world[w.bone], root)); for _, n in ipairs(w.nodes) do n.node:getTransformationRaw():set(x) end end
+  if f.simple then for _, w in ipairs(f.limbs) do local x = G.mul(f.rig.world[w.bone], root); for _, n in ipairs(w.nodes) do F.set(f, n.node, x) end end
   else for i, x in pairs(set) do f.refs[i]:getTransformationRaw():set(F.mat(x)) end end
   f.pose = pose
+  if f.key == 'me' then -- do logu: gdzie jest i czy gra powinna go widzieć
+    f.age = (f.age or 0) + dt
+    if f.age > (f.told or 1.5) then
+      f.told = f.age + 12
+      local text = string.format('mechanic: way %s, at %.1f %.1f %.1f, walking %s, push %.2f, tool %s', f.way or '-', at.x, at.y, at.z, tostring(far), f.push or 0, tostring(tool))
+      local function add(what) local ok, v = pcall(what); text = text .. ', ' .. (ok and v or 'err ' .. tostring(v)) end
+      add(function() return string.format('camera %.1f m', at:distance(sim.cameraPosition)) end)
+      add(function() return 'in view ' .. tostring(ac.isVisibleInMainCamera(at + up, 0.5, false)) end)
+      if f.root then
+        add(function() local w = f.root:getWorldTransformationRaw(); return string.format('node %.1f %.1f %.1f', w.row4.x, w.row4.y, w.row4.z) end)
+        add(function()
+          local list, out = f.root:findSkinnedMeshes('?'), {}
+          for i = 1, math.min(3, list:size()) do local c, rad = list:at(i):boundingSphere(); out[i] = string.format('%s sphere %s r %s visible %s', list:name(i), c and string.format('%.1f %.1f %.1f', c.x, c.y, c.z) or '-', tostring(rad), tostring(list:isVisible(i))) end
+          return #out > 0 and table.concat(out, ', ') or 'no skinned meshes'
+        end)
+      end
+      log(text)
+    end
+  end
 end
 
 function N.peerStep(p) -- krok innego gracza z jego meldunku
@@ -3874,7 +3929,7 @@ end
 
 function F.rest(f) -- praca u kolegów trwa, mój mechanik znika do następnej
   F.hide(f)
-  for _, w in pairs(f.tools) do for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(F.mat(F.AWAY)) end end
+  for _, w in pairs(f.tools) do for _, q in ipairs(w.nodes) do F.set(f, q.node, F.away(f)) end end
 end
 
 -- Trzy monitory: punkty rysowane na ekranie i podgląd śrub obok panelu ------------------------------------
@@ -6232,6 +6287,11 @@ local function crashButtons()
   if ui.button(T('testWheel')) then simulate(false, true) end
   if ui.button(T('testAll')) then simulate(true, true, true) end
   if ui.button(T('testClear')) then clearAll(); writeBody() end
+  if cfg.MECHANIC ~= 0 and ui.button(T('testWay', F.wayNo, #F.WAYS)) then
+    F.wayNo = F.wayNo % #F.WAYS + 1
+    log('mechanic: way changed to ' .. F.WAYS[F.wayNo])
+    for key in pairs(F.list) do F.drop(key) end
+  end
 end
 
 -- Osobne okno testu: widać je na liście tylko przy TEST_MODE = 1
