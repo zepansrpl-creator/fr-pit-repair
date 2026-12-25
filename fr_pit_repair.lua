@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.14.2'
+local VERSION = '0.14.3'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -346,7 +346,8 @@ L.TEXT = {
     service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
     start = 'Zacznij', jobs = 'prace: %d', nothing = 'nic nie wybrano', fixIt = 'wymień', leave = 'zostaw', tight = 'dokręć', newT = 'nowe: %s', oldT = 'zostaw stare', noWheel = 'brak koła',
     allWheels = 'Wszystkie koła', mWheel = 'Koło: %s', mArm = 'Wahacz: %s', mZone = 'Nadwozie: %s', mFuel = 'Paliwo (jest %d L)', mWing = 'Spojler', mGlass = 'Przednia szyba', mEngine = 'Silnik', full = 'do pełna',
-    menuKeys = 'Góra/dół: wybierz    Lewo/prawo: zmień    {K}: zmień lub zacznij', menuWheel = '{K}: zmień lub zacznij', menuVR = 'Spójrz na wiersz albo użyj gałki. {K}: zmień lub zacznij', menuMouse = 'Kliknij wiersz, żeby zmienić',
+    menuGo = '{K}: zatwierdź i zacznij', menuGoTop = 'Zatwierdź: wiersz „Zacznij” na górze, {K}', menuGoBtn = 'Zatwierdź i zacznij', menuNone = 'Zaznacz, co chcesz zrobić', menuQuit = '{K}: zamknij',
+    menuKeys = 'Góra/dół: wybierz    Lewo/prawo: zmień    {K}: zmień', menuWheel = '{K}: zmień', menuVR = 'Spójrz na wiersz albo użyj gałki. {K}: zmień', menuMouse = 'Kliknij wiersz, żeby zmienić',
     wheelOnNew = 'Załóż nowe koło: %s', wheelOnOld = 'Załóż stare koło',
     wingOff = 'Odkręć spojler', wingOut = 'Zdejmij spojler', wingIn = 'Załóż nowy spojler', wingOn = 'Przykręć spojler',
     sealOff = 'Przetnij klej szyby', glassOut = 'Wyjmij pękniętą szybę', glassIn = 'Włóż nową szybę', sealOn = 'Nałóż klej na ramę',
@@ -404,7 +405,8 @@ L.TEXT = {
     service = 'Pit box: tyres, fuel, repairs', serviceAct = 'Hold {K} to open the job list', menu = 'What are you doing in the pits?',
     start = 'Start', jobs = 'jobs: %d', nothing = 'nothing selected', fixIt = 'replace', leave = 'leave it', tight = 'tighten', newT = 'new: %s', oldT = 'keep the old one', noWheel = 'no wheel',
     allWheels = 'All wheels', mWheel = 'Wheel: %s', mArm = 'Suspension arm: %s', mZone = 'Bodywork: %s', mFuel = 'Fuel (%d L now)', mWing = 'Rear wing', mGlass = 'Windscreen', mEngine = 'Engine', full = 'fill up',
-    menuKeys = 'Up/down: select    Left/right: change    {K}: change or start', menuWheel = '{K}: change or start', menuVR = 'Look at a row or use the stick. {K}: change or start', menuMouse = 'Click a row to change it',
+    menuGo = '{K}: confirm and start', menuGoTop = 'Confirm: the "Start" row at the top, {K}', menuGoBtn = 'Confirm and start', menuNone = 'Choose what you want to do', menuQuit = '{K}: close',
+    menuKeys = 'Up/down: select    Left/right: change    {K}: change', menuWheel = '{K}: change', menuVR = 'Look at a row or use the stick. {K}: change', menuMouse = 'Click a row to change it',
     wheelOnNew = 'Fit the new wheel: %s', wheelOnOld = 'Refit the old wheel',
     wingOff = 'Undo the rear wing', wingOut = 'Take the wing off', wingIn = 'Fit the new wing', wingOn = 'Bolt the wing on',
     sealOff = 'Cut the windscreen seal', glassOut = 'Take the cracked glass out', glassIn = 'Fit the new windscreen', sealOn = 'Glue the windscreen frame',
@@ -3132,7 +3134,7 @@ end
 -- 5. Kamera
 -------------------------------------------------------------------------------
 
-local PW, PH, MH = 760, 200, 372 -- szerokość, wysokość panelu i wysokość listy prac
+local PW, PH, MH = 760, 200, 412 -- szerokość, wysokość panelu i wysokość listy prac
 local cam, camPos, camLook, camShare, camStep = nil, nil, nil, 0, nil
 
 local function updateCamera(dt)
@@ -4626,6 +4628,13 @@ local function menuRowAt(x, y) -- punkt w układzie panelu
   return i < M.top + MENU_ROWS and M.rows[i] and i or nil
 end
 
+local function startMenu()
+  local plan = M.plan
+  M = nil
+  startRepair(plan)
+  if not R then dismissed = true end
+end
+
 local function updateMenu(dt)
   physics.lockUserControlsFor(0.5)
   physics.forceUserBrakesFor(0.5, 1)
@@ -4638,8 +4647,14 @@ local function updateMenu(dt)
     for i, r in ipairs(M.rows) do if r.take == sel then M.sel = i end end
   end
   if not sim.isVRConnected and M.box and not I.ui.wantCaptureMouse and I.ui.mousePos then
-    local i = menuRowAt((I.ui.mousePos.x - M.box.x) / M.box.k, (I.ui.mousePos.y - M.box.y) / M.box.k)
+    local px, py = (I.ui.mousePos.x - M.box.x) / M.box.k, (I.ui.mousePos.y - M.box.y) / M.box.k
+    local i = menuRowAt(px, py)
     local m = I.ui.mouseDelta
+    M.onGo = not M.help and px >= 24 and px <= 344 and py >= MH - 54 and py <= MH - 12
+    if M.onGo then
+      I.hover = 0
+      if math.abs(m.x) + math.abs(m.y) > 0 then dev = 'mouse' end
+    end
     if i then
       I.hover = i
       if math.abs(m.x) + math.abs(m.y) > 0 or I.ui.isMouseLeftKeyDown then M.sel, dev = i, 'mouse' end
@@ -4657,8 +4672,13 @@ local function updateMenu(dt)
   end
   if M.sel < M.top then M.top = M.sel elseif M.sel >= M.top + MENU_ROWS then M.top = M.sel - MENU_ROWS + 1 end
   if change ~= 0 and not M.help then changeRow(M.rows[M.sel], change) end
+  local go = I.tape and not M.tapeWas and not M.help
+  M.tapeWas = I.tape
+  if go and select(2, rowText(M.rows[1])) then startMenu(); return end -- T albo X zatwierdza z każdego miejsca listy
   if M.release then
     if not I.act then M.release = false end
+  elseif I.press and M.onGo and dev == 'mouse' then
+    if select(2, rowText(M.rows[1])) then startMenu(); return end
   elseif I.press then
     local r = M.rows[M.sel]
     if r.take then
@@ -4667,10 +4687,7 @@ local function updateMenu(dt)
       return
     end
     if r.start then
-      local plan = M.plan
-      M = nil
-      startRepair(plan)
-      if not R then dismissed = true end
+      startMenu()
       return
     end
     changeRow(r, 1, true)
@@ -5490,8 +5507,28 @@ local function drawMenu(o, k)
   local hint = dev == 'vr' and 'menuVR' or dev == 'mouse' and 'menuMouse' or dev == 'wheel' and 'menuWheel' or 'menuKeys'
   if M.help then hint = dev == 'vr' and 'menuTakeVR' or 'menuTake' end
   local text = T(hint)
-  local x = putKey(text, keyName('act'), fit(text, keyName('act'), 17, k), 24, MH - 40, GREY, k, o)
-  if dev == 'wheel' then putKey(T('move'):gsub(':.*', ''), keyName('move'), 17, x + 24, MH - 40, GREY, k, o) end
+  local y1, y2 = MH - 88, MH - 48
+  local x = putKey(text, keyName('act'), fit(text, keyName('act'), 17, k), 24, y1, GREY, k, o)
+  if dev == 'wheel' then putKey(T('move'):gsub(':.*', ''), keyName('move'), 17, x + 24, y1, GREY, k, o) end
+  -- drugi wiersz: zawsze widać, czym zatwierdzić
+  if not M.help then
+    local _, ready = rowText(M.rows[1])
+    if dev == 'mouse' then
+      bar(24, MH - 54, 320, 42, ready and (M.onGo and rgbm(0.2, 0.75, 0.38, 1) or rgbm(0.13, 0.55, 0.27, 1)) or rgbm(1, 1, 1, 0.1), k, o)
+      local go = T(ready and 'menuGoBtn' or 'menuNone')
+      local size = math.min(22, 22 * 296 / math.max(1, ui.measureDWriteText(go, 22 * k).x / k))
+      put(go, size, 24 + (320 - ui.measureDWriteText(go, size * k).x / k) / 2, y2, ready and WHITE or GREY, k, o)
+    elseif not ready then put(T('menuNone'), 22, 24, y2, YELLOW, k, o)
+    elseif cur.start then putKey(T('menuGo'), keyName('act'), 22, 24, y2, GREEN, k, o)
+    elseif dev == 'kb' or dev == 'pad' then putKey(T('menuGo'), keyName('tape'), 22, 24, y2, GREEN, k, o)
+    else putKey(T('menuGoTop'), keyName('act'), 20, 24, y2, GREEN, k, o) end
+  end
+  if dev ~= 'vr' then
+    local q, key = T('menuQuit'), keyName('quit')
+    local a1, b1 = L.split(q)
+    local w = ui.measureDWriteText(a1 .. (b1 or ''), 17 * k).x / k + ui.measureDWriteText(key, 17 * k).x / k + 22
+    putKey(q, key, 17, PW - 24 - w, y2 + 3, GREY, k, o)
+  end
 end
 
 local function drawPanel(o, k)
@@ -5679,7 +5716,9 @@ end
 
 function script.update(dt)
   now = now + dt
-  if sim.isReplayActive or sim.isPaused then return end
+  G.ran, G.clock = true, os.preciseClock()
+  if sim.isReplayActive or sim.isPaused and not sim.isOnlineRace then return end
+  G.menu = sim.isPaused or sim.isInMainMenu or false -- ESC online: świat jedzie dalej, więc naprawa trwa, ale klawisze należą do menu
   trackDamage()
   if my.speedKmh > 20 then dismissed = false end
 
@@ -5698,6 +5737,7 @@ function script.update(dt)
   local prompt = canOpen()
   boxTime = my.isInPit and my.speedKmh < 2 and boxTime + dt or 0
   if R or M or prompt or N.work or N.asking then poll() end
+  if G.menu then I.act, I.press, I.prev, I.next, I.up, I.down, I.quit, I.tape = false, false, false, false, false, false, false, false end
   if M then
     if my.speedKmh > 5 or not (M.help and my.isInPitlane or my.isInPit) then M = nil else updateMenu(dt) end
   elseif R then
@@ -5732,12 +5772,26 @@ function script.update(dt)
   end
   N.updateLabels()
   F.frame(dt)
-  updateCamera(dt)
+  if not G.menu then updateCamera(dt) end
   updateVRPanel()
   W.vrUpdate()
 end
 
+-- Gdyby gra przy otwartym menu nie wołała update, podnośniki trzyma rysowanie
+function G.hold()
+  local ran = G.ran
+  G.ran = false
+  if ran or not R or not sim.isOnlineRace or sim.isReplayActive then return end
+  local t = os.preciseClock()
+  local dt = math.min(0.05, t - (G.clock or t))
+  G.clock = t
+  if dt <= 0 then return end
+  if not G.held then G.held = true; log('update stopped, jacks held from draw') end
+  for _, j in pairs(R.jacks) do updateJack(j, dt, not R.remote) end
+end
+
 function script.draw3D()
+  G.hold()
   if sim.isReplayActive then return end
   local eye = sim.isVRConnected and sim.headsetPosition or sim.cameraPosition
   N.drawCracks()

@@ -1,4 +1,4 @@
-# FR Pit Repair 0.14.2 (wersja testowa)
+# FR Pit Repair 0.14.3 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -225,7 +225,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.2 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.3 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -280,6 +280,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.14.3**: na dole listy prac zawsze widać, czym zatwierdzić (klawisz `T`, na padzie `X`, myszą zielony przycisk) i czym zamknąć; po ESC w grze online auto zostaje na podnośniku.
 - **0.14.2**: mechanik z gry zamiast prostej postaci (skrypt podawał grze ścieżkę, której nie przyjmowała); auto na podnośniku idzie w górę od razu po pompnięciu.
 - **0.14.1**: osobne okno „test uszkodzeń”, przyciski kraksy na górze okna sterowania, napis czy tryb testowy jest włączony, ustawienia w logu; naprawiona odwrócona blokada DRS przy awarii DRS i położenie wskaźników w VR.
 - **0.14.0**: częstotliwość awarii w okrążeniach (`FAULT_LAPS`) albo minutach; sprawiedliwe awarie (`FAULT_FAIR`) i limit łącznej naprawy; błąd przy jednym mechaniku nie wyłącza pozostałych, skrypt próbuje ponownie, a gdy modelu z gry nie da się użyć, rysuje prostą postać; powód widać w oknie sterowania; ponawianie prób przejęcia kamery.

@@ -213,7 +213,7 @@ local function boot(opt)
     registerOnlineExtra = function(_, n, can, f) if n:find('sterowanie') or n:find('controls') then E.main = f elseif n:find('test uszk') or n:find('damage test') then E.test, E.testOn = f, can else E.table = f end
       E.panel = function() if E.main then E.main() end; if E.testOn and E.testOn() then E.test() end end end,
     availableSpace = function() return vec2(300, 300) end, childWindow = function(_, s, f) assert(s.x); f() end }
-  script = {}
+  script = {}; os.preciseClock = function() return E.t end
   dofile('fr_pit_repair.lua')
   local set = opt.cfg or {}
   E.welcome('', { get = function(_, _, k, d) if set[k] ~= nil then return set[k] end if k == 'LANGUAGE' then return 'PL' end if k == 'USE_JACK' and not opt.jack then return 0 end return d end })
@@ -445,7 +445,26 @@ for _, o in ipairs({ { stubborn = true }, { old = true } }) do
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; E.calls = {}; run(0.2); local off; for _, c in ipairs(E.calls) do if c[1] == 'offsetUserSteering' then off = c[2] end end; check('drugi wahacz dalej krzywy', off and math.abs(off) > 0.01)
 end
 -- mysz i kierownica w liście
-boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960, 1080 - 432 + 58 + 38 + 10); run(0.1); check('mysz wskazuje wiersz', MARK():find('Nadwozie: przód') ~= nil and shown('Kliknij wiersz')); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.05); check('kliknięcie zmienia', MARK():find('zostaw') ~= nil)
+do -- ESC w grze online: auto zostaje na podnośniku
+  for _, stops in ipairs({ false, true }) do
+    boot({ jack = true }); E.sim.isOnlineRace = true; crash(0, 0.5); park(); start(); run(0.1)
+    robot(function(v) E.keys.sp = v end, nil, function() return shown('Odkręć nakrętk') end); E.keys.sp = nil; run(1)
+    local h, upd = E.lift, script.update
+    E.sim.isPaused = true; E.keys.sp = true; if stops then script.update = function() end end
+    local low = 9; run(6, function() low = math.min(low, E.lift) end); E.keys.sp = nil
+    check('ESC ' .. tostring(stops) .. ': auto wisi ' .. h .. ' -> ' .. low, h > 0.07 and low > h - 0.01)
+    script.update = upd; E.sim.isPaused = false; run(0.5); check('ESC: naprawa trwa dalej', shown('Odkręć nakrętk') and shown('0/') or shown('Odkręć nakrętk'))
+  end
+end
+do -- zatwierdzanie listy z każdego miejsca
+  boot(); crash(60); park(); open(); check('klawiatura: T zatwierdza', shown('zatwierdź i zacznij') and shown('zamknij'))
+  press('d'); check('dalej od góry: podpowiedź zostaje', shown('zatwierdź i zacznij')); E.keys.t = true; run(0.05); E.keys.t = nil; run(0.1); check('T zaczyna naprawę', not shown('Co robisz') and shown('przód'))
+  boot(); park(); open(); check('nic nie wybrano', shown('Zaznacz, co chcesz zrobić')); E.keys.t = true; run(0.05); E.keys.t = nil; run(0.1); check('T bez prac nic nie robi', shown('Co robisz'))
+  boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960 - 200, 1080 - 472 + 412 - 30); run(0.1); check('mysz: przycisk', shown('Zatwierdź i zacznij'))
+  E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.1); check('mysz: przycisk zaczyna', not shown('Co robisz')); E.ui.mousePos = nil; E.ui.mouseDelta = vec2(0, 0)
+  boot(); E.btn.Action.name = 'Button 5'; crash(60); park(); E.btn.Action.on = true; run(0.7); E.btn.Action.on = false; run(0.1); check('kierownica: przycisk zatwierdzania', shown('Button 5') and (shown('zatwierdź i zacznij') or shown('Zatwierdź: wiersz')))
+end
+boot(); crash(60); park(); open(); E.ui.mouseDelta = vec2(1, 0); E.ui.mousePos = vec2(960, 1080 - 472 + 58 + 38 + 10); run(0.1); check('mysz wskazuje wiersz', MARK():find('Nadwozie: przód') ~= nil and shown('Kliknij wiersz')); E.ui.isMouseLeftKeyDown = true; run(0.05); E.ui.isMouseLeftKeyDown = false; run(0.05); check('kliknięcie zmienia', MARK():find('zostaw') ~= nil)
 boot(); crash(60); E.btn.Action.name, E.btn['Next bolt'].name = 'Button 5', 'Button 6'; park(); E.btn.Action.on = true; run(0.7); E.btn.Action.on = false; run(0.1); E.btn['Next bolt'].on = true; run(0.05); E.btn['Next bolt'].on = false; run(0.05); check('kierownica: następny wiersz', MARK and MARK():find('Nadwozie: przód') ~= nil)
 
 -- 11. dźwięki
