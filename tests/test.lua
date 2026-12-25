@@ -70,11 +70,13 @@ local function boot(opt)
       contactPoint = vec3(0, 0, 0), tyreVirtualKM = 10 + i }
   end
   E.lift = 0; E.liftV = 0; E.push = {}
-  local body = mk(function(p) return vec3(p.x, p.y + E.lift, p.z) end)
-  E.car = { mass = 950, position = vec3(), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, maxFuel = 60, compoundIndex = 1, sessionID = 4, index = 0, speedKmh = 0, speedMs = 0,
+  local at = opt.at or vec3() -- auto daleko od początku układu toru
+  for i = 0, 3 do w[i].position = w[i].position + at; w[i].contactPoint = vec3(at.x, at.y, at.z) end
+  local body = mk(function(p) return vec3(p.x + at.x, p.y + at.y + E.lift, p.z + at.z) end)
+  E.car = { mass = 950, position = vec3(at.x, at.y, at.z), wheels = w, damage = { [0] = 0, 0, 0, 0 }, suspensionDamage = { [0] = 0, 0, 0, 0 }, engineLifeLeft = 1000, fuel = 33, maxFuel = 60, compoundIndex = 1, sessionID = 4, index = 0, speedKmh = 0, speedMs = 0,
     isInPit = false, isInPitlane = false, isRefueling = false, isChangingTyres = false, isRepairing = false, enginePosition = 1,
-    aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = body, worldToLocal = mk(function(p) return vec3(p.x, p.y - E.lift, p.z) end) }
-  function body:clone() local l = E.lift; return mk(function(p) return vec3(p.x, p.y + l, p.z) end) end
+    aabbCenter = vec3(0, 0.6, 0), aabbSize = vec3(2, 1.2, 4.6), bodyTransform = body, worldToLocal = mk(function(p) return vec3(p.x - at.x, p.y - at.y - E.lift, p.z - at.z) end) }
+  function body:clone() local l = E.lift; return mk(function(p) return vec3(p.x + at.x, p.y + at.y + l, p.z + at.z) end) end
   E.sim = { isVRConnected = opt.vr or false, isOpenVRMode = false, isOpenXRMode = false, isReplayActive = false, isPaused = false, raceSessionType = 3,
     carsCount = 3, cameraMode = 0, windowWidth = 1920, windowHeight = 1080, cameraPosition = vec3(3, 1, 3), headsetPosition = vec3(-2, 1.1, 1.3), headsetLook = vec3(1, 0, 0), whiteReferencePoint = 1 }
   E.vr = { hands = { [0] = { active = false, triggerIndex = 0, transform = { position = vec3(9, 9, 9) }, openVRAxis = { [1] = vec2(0, 0) } },
@@ -567,11 +569,20 @@ do -- ścieżka modelu mechanika: najpierw względem folderu gry, potem inne zap
   boot({ nomodel = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); a, b = count(); check('paczka nie działa: loadRemoteModel', b == 1)
 end
 do -- widoczność i omijanie auta
-  boot(); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); check('mechanik przy węźle auta', E.sphere == nil);
-  boot({ cfg = { TEST_MODE = 1 } }); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); E.click = L.TEXT.PL.testWay:format(1, 3); E.test(); E.click = nil; run(3)
-  do local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('przełącznik: ogromna kula, jeden mechanik', E.sphere == 1e5 and n == 1) end
-  E.click = L.TEXT.PL.testWay:format(2, 3); E.test(); E.click = nil; run(3); do local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1; check('trzeci sposób: na ziemi przy aucie', math.abs(c.m:transformPoint(vec3()).x) < 4 and c.m:transformPoint(vec3()).y > -2) end end; check('trzeci sposób', n == 1) end
-  boot({ nosphere = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('starsza gra: zwykły węzeł', n == 1)
+  boot(); E.sphere = nil; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3);
+  for _, jack in ipairs({ true, false }) do -- auto w boksie daleko od początku toru: mechanik od razu przy aucie
+    boot({ jack = jack, at = vec3(101, 11.6, 126) }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); local worst = 0
+    run(3, function() for _, c in ipairs(E.crew) do if c.refs and not c.dead then local p = c.m:transformPoint(vec3()); worst = math.max(worst, p:distance(vec3(101, 11.6, 126))) end end end)
+    check('mechanik od razu przy aucie: ' .. math.floor(worst * 10) / 10, worst > 0.5 and worst < 5)
+  end
+  do -- kółko myszy na liście
+    boot({ cfg = { FAULTS = 'WSZYSTKO', FAULT_CHANCE = 0, TEST_MODE = 1 } }); crash(60, 0.5); park(); open(); E.ui.mousePos = vec2(960, 1080 - 472 + 58 + 38 * 3 + 10); E.ui.mouseDelta = vec2(1, 0); run(0.1); E.ui.mouseDelta = vec2(0, 0)
+    local function first() return table.concat(E.text, '|') end
+    check('góra listy', shown('Zacznij|') and shown('Kółko myszy')); E.ui.mouseWheel = -1; run(0.02); E.ui.mouseWheel = 0; run(0.1); check('kółko w dół', not shown('|Zacznij|')); 
+    for _ = 1, 20 do E.ui.mouseWheel = -1; run(0.02) end; E.ui.mouseWheel = 0; run(0.1); check('dół listy: paliwo', first():find('Paliwo', 1, true) ~= nil and MARK() ~= nil)
+    for _ = 1, 20 do E.ui.mouseWheel = 1; run(0.02) end; E.ui.mouseWheel = 0; run(0.1); check('z powrotem na górę', shown('|Zacznij|')); E.ui.mousePos = nil
+  end
+  boot(); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(3); local n = 0; for _, c in ipairs(E.crew) do if c.refs and not c.dead then n = n + 1 end end; check('jeden mechanik', n == 1)
   local G, bones = L.G, {}; for i, b in ipairs(SKEL) do local m = {}; for q = 1, 4 do local v = b.rows[q]; m[#m + 1], m[#m + 2], m[#m + 3] = v.x, v.y, v.z end; bones[i] = { name = b[1], parent = b[2], m = m } end
   local g = G.rig(bones); local pose = { lead = 'L', kneel = 1, step = 0, stride = 0, left = vec3(0.1, 0.35, 0.75), right = vec3(-0.1, 0.45, 0.75), look = vec3(0, 0.3, 0.8), wallN = vec3(0, 0, -1), wallD = -0.45 }
   G.solve(g, pose); local h = g.world[g.at.Head]; check('głowa przed autem: ' .. h[12] .. ' ' .. (pose.inside or -9), h[12] + 0.1 < 0.45 + math.max(0, pose.inside))

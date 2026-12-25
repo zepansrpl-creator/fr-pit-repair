@@ -1,4 +1,4 @@
-# FR Pit Repair 0.15.2 (wersja testowa)
+# FR Pit Repair 0.15.3 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -226,7 +226,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.15.2 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.15.3 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -281,7 +281,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
-- **0.15.2**: mechanik i narzędzia są w scenie przy modelu auta, żeby gra ich nie ukrywała; w oknie „test uszkodzeń” przycisk zmiany sposobu rysowania; położenie mechanika w logu.
+- **0.15.3**: mechanik jest przy aucie od pierwszej chwili (wcześniej startował z początku układu toru i biegł do boksu); kółko myszy przewija listę prac.
 - **0.15.1**: mechanik jest widoczny od początku naprawy; głowa i tułów nie wchodzą w nadwozie, a do głęboko schowanych śrub mechanik używa przedłużki.
 - **0.15.0**: nowy mechanik (własny model z logo FR Mods, pobierany raz, ok. 3,6 MB); opony i paliwo zaznaczone w oknie pit stopu gry przechodzą na listę prac, a gra nie zakłada opon za kierowcę.
 - **0.14.3**: na dole listy prac zawsze widać, czym zatwierdzić (klawisz `T`, na padzie `X`, myszą zielony przycisk) i czym zamknąć; po ESC w grze online auto zostaje na podnośniku.
