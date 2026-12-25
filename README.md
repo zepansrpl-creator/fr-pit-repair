@@ -1,4 +1,4 @@
-# FR Pit Repair 0.14.0 (wersja testowa)
+# FR Pit Repair 0.14.1 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -219,13 +219,13 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `RECORDS_SEASON` | `2` | zmień numer, żeby zacząć tabelę od zera |
 | `RECORDS_URL` | adres strony | strona z tabelą, puste = tabela tylko w grze |
 | `SOUNDS` | `1` | `1` = dźwięki |
-| `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne w panelu sterowania |
+| `TEST_MODE` | `0` | `1` = przyciski „Rozbij przód” i inne na górze okna sterowania oraz osobne okno „FR Pit Repair: test uszkodzeń” ze wszystkimi awariami włączonymi w `FAULTS` |
 
 ## Lista do sprawdzenia w grze
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.0 loaded`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.1 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -259,7 +259,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] W bolidzie nos schodzi razem ze skrzydłem, a tylne skrzydło w całości.
 - [ ] `DIFFICULTY = TRUDNY`: po każdej śrubie trzeba wybrać następną, a koło dokręca się na krzyż.
 - [ ] `DIFFICULTY = EKSPERT`: przy dokręcaniu widać tylko liczbę Nm.
-- [ ] `TEST_MODE = 1` i `FAULTS = WSZYSTKO`: w panelu sterowania przyciskiem wywołujesz każdą awarię po kolei.
+- [ ] `TEST_MODE = 1` i `FAULTS = WSZYSTKO`: w oknie „test uszkodzeń” (ikona żarówki w czacie) przyciskiem wywołujesz każdą awarię po kolei.
 - [ ] Cewka: silnik naprawdę przerywa, a turbo i filtr odbierają odczuwalnie dużo mocy.
 - [ ] Maska się otwiera, a pod nią widać silnik.
 - [ ] Wydech: auto wysoko w górze (4 pompnięcia), mechanik leży pod autem, na torze jest głośno także u innych.
@@ -268,6 +268,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Znane ograniczenia
 
+- Przerywanie silnika (np. cewka, świece) i awarie skrzyni używają funkcji gry, które unieważniają bieżące okrążenie.
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
 - Inni widzą zdjęte koła, zderzaki, spojler, szybę i maskę, ale tylko z bliska i gdy sami stoją albo są w alei serwisowej (wycinanie części z modelu na chwilę zatrzymuje obraz). Drobnych części z silnika nie widzą.
@@ -279,6 +280,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.14.1**: osobne okno „test uszkodzeń”, przyciski kraksy na górze okna sterowania, napis czy tryb testowy jest włączony, ustawienia w logu; naprawiona odwrócona blokada DRS przy awarii DRS i położenie wskaźników w VR.
 - **0.14.0**: częstotliwość awarii w okrążeniach (`FAULT_LAPS`) albo minutach; sprawiedliwe awarie (`FAULT_FAIR`) i limit łącznej naprawy; błąd przy jednym mechaniku nie wyłącza pozostałych, skrypt próbuje ponownie, a gdy modelu z gry nie da się użyć, rysuje prostą postać; powód widać w oknie sterowania; ponawianie prób przejęcia kamery.
 - **0.13.0**: trzy usterki skrzyni zamiast losowej blokady: zacięcie na jednym biegu, bieg, który nie wchodzi, i wyskakujący bieg; każda narasta i ma osobną nazwę w `FAULTS`.
 - **0.12.0**: 17 nowych awarii wybieranych przez administratora (`FAULTS`), diagnostyka, otwierana maska i silnik, praca pod autem, wyciek oleju ze śliskimi plamami, głośny wydech, wskaźniki i okna do przesuwania; szyba na klej zamiast momentu; centralna nakrętka pistoletem ok. 500 Nm; sworzeń wahacza; drążek i zbieżność; podnośnik 2 pompnięcia do kół, 4 do pracy od spodu; inni widzą zdjęty zderzak, spojler, szybę i otwartą maskę; listy po przecinku w ustawieniach działają (gra oddawała tylko pierwszą pozycję).

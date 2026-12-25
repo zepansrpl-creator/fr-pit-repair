@@ -208,7 +208,9 @@ local function boot(opt)
     measureDWriteText = function(t, s) return vec2(#t * s * 0.5, s * 1.3) end, dwriteDrawText = function(t) E.text[#E.text + 1] = t end, drawRectFilled = function() end,
     pushDWriteFont = function() end, popDWriteFont = function() end, separator = function() end, text = function() end, textWrapped = function() end, button = function(t) return E.click == t end,
     ExtraCanvas = function() return { clear = function() end, mipsUpdate = function() end, dispose = function() end, update = function(_, f) f() end } end,
-    registerOnlineExtra = function(_, n, _, f) if n:find('sterowanie') or n:find('controls') then E.panel = f else E.table = f end end }
+    registerOnlineExtra = function(_, n, can, f) if n:find('sterowanie') or n:find('controls') then E.main = f elseif n:find('test uszk') or n:find('damage test') then E.test, E.testOn = f, can else E.table = f end
+      E.panel = function() if E.main then E.main() end; if E.testOn and E.testOn() then E.test() end end end,
+    availableSpace = function() return vec2(300, 300) end, childWindow = function(_, s, f) assert(s.x); f() end }
   script = {}
   dofile('fr_pit_repair.lua')
   local set = opt.cfg or {}
@@ -385,6 +387,13 @@ start(); E.session(); run(0.1); check('nowa sesja czyści', not shown('Odkręć'
 boot(); E.sim.raceSessionType = 2; crash(60); E.car.damage[0] = 0; E.jumped(0); run(2.1); park(); check('kwalifikacje: teleport kasuje', not shown('uszkodzone'))
 boot({ cfg = { TEST_MODE = 1 } }); park(); E.click = 'Wszystko'; E.panel(); E.click = nil; run(0.1); check('test: symulacja', shown('przód') and shown('Przytrzymaj'))
 start(); E.release(); run(0.1); check('zwolnienie skryptu', E.cam.dead)
+do
+  local function see(f) local g = {}; local b, x, w = ui.button, ui.text, ui.textWrapped; ui.button = function(v) g[#g + 1] = v end; ui.text, ui.textWrapped = ui.button, ui.button; f(); ui.button, ui.text, ui.textWrapped = b, x, w; return table.concat(g, '|') end
+  boot(); check('bez testu: okno ukryte', not E.testOn()); local m = see(E.main); check('bez testu: napis', m:find('wyłączony', 1, true) and not m:find('Rozbij przód', 1, true))
+  boot({ cfg = { TEST_MODE = 1 } }); run(0.5); check('podpowiedź na ekranie', shown('Tryb testowy')); m = see(E.main); check('test: okno i przyciski na górze', E.testOn() and m:find('włączony', 1, true) and m:find('Rozbij przód', 1, true) < m:find('Język', 1, true))
+  local n = see(E.test); check('proste: podpowiedź FAULTS', n:find('Rozbij przód', 1, true) and n:find('WSZYSTKO', 1, true))
+  boot({ cfg = { TEST_MODE = 1, FAULTS = 'WSZYSTKO' } }); n = see(E.test); check('wszystkie awarie w oknie', n:find(L.TEXT.PL.n_coil, 1, true) and not n:find('FAULTS', 1, true))
+end
 
 -- 10. lista prac: kierowca decyduje sam
 local function toRow(label) for _ = 1, 25 do for _, x in ipairs(E.text) do end
@@ -776,7 +785,7 @@ do -- skrzynia: trzy usterki
   boot({ cfg = { FAULTS = 'bieg', TEST_MODE = 1 } }); local names = {}; local b = ui.button; ui.button = function(t) names[t] = true end; E.panel(); ui.button = b; check('tylko wybrana usterka', names[L.TEXT.PL.t_nogear] and not names[L.TEXT.PL.t_stuck] and not names[L.TEXT.PL.n_coil])
 end
 do -- przejazd w VR nie może się wywalić
-  boot({ vr = true, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); E.car.rpm = 3000; E.car.driverEyePosition = vec3(0.3, 1, -0.2); run(1); check('VR: wskaźniki', E.quads > 0)
+  boot({ vr = true, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1 } }); E.car.rpm = 3000; E.car.driverEyesPosition = vec3(0.3, 1, -0.2); run(1); check('VR: wskaźniki', E.quads > 0)
 end
 do -- olej: plamy, poślizg i ostrzeżenie dla auta z tyłu
   boot({ cfg = { FAULTS = 'WSZYSTKO' } }); local jan = friend('FR'); jan.isInPitlane = false; jan.wheels = {}; for k = 0, 3 do jan.wheels[k] = { position = vec3(0, 0.33, 100) } end; E.car.rpm, E.car.speedKmh, E.car.isInPitlane = 6000, 120, false

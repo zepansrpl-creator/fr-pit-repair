@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.14.0'
+local VERSION = '0.14.1'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -381,7 +381,7 @@ L.TEXT = {
     job8 = 'wymienia drążek', job9 = 'naprawia hamulec', job10 = 'wymienia łożysko', job11 = 'pracuje pod autem', job12 = 'ustawia zbieżność', job13 = 'wymienia', job14 = 'szuka usterki',
     gOil = 'Ciśnienie oleju', gWater = 'Woda', gFuel = 'Paliwo', gVolt = 'Napięcie', oilAhead = 'Olej na torze! Cieknie: %s', oilSlip = 'Jedziesz po oleju!', oilOut = 'Skończył się olej, silnik się niszczy!', hotNow = 'Silnik się przegrzewa!',
     winReset = 'Okna na domyślne miejsca', winEdit = 'Ustaw okna (przeciągnij myszą)', winSize = 'Rozmiar okien', winGauge = 'Pokazuj wskaźniki', vrFar = 'VR: odległość okien', vrUp = 'VR: wysokość okien', winHere = 'Przeciągnij mnie myszą',
-    testFault = 'Wywołaj awarię:',
+    testFault = 'Wywołaj awarię:', testTitle = 'FR Pit Repair: test uszkodzeń', testOn = 'Tryb testowy: włączony. Awarie: ikona „test uszkodzeń” obok.', testOff = 'Tryb testowy: wyłączony (TEST_MODE = 0)', testNone = 'Awarii nie ma na liście, bo admin ich nie włączył. Wpisz FAULTS = WSZYSTKO.', testHint = 'Tryb testowy: uszkodzenia wywołasz z ikony żarówki w czacie, „test uszkodzeń”',
     setTitle = 'FR Pit Repair: sterowanie', setLang = 'Język: %s (zmień)', setInfo = 'Klawiatura: spacja, strzałki, T, Backspace.\nPad: A, krzyżak, X, B. Kierownica: przypisz niżej.',
     bAct = 'Akcja', bPrev = 'Poprzednia śruba', bNext = 'Następna śruba', bQuit = 'Przerwij',
     test = 'Test (stań w swoim boksie):', testFront = 'Rozbij przód i szybę', testRear = 'Rozbij tył', testWheel = 'Skrzyw prawe przednie koło', testAll = 'Wszystko', testClear = 'Wyczyść uszkodzenia',
@@ -439,7 +439,7 @@ L.TEXT = {
     job8 = 'replacing a tie rod', job9 = 'repairing a brake', job10 = 'replacing a wheel bearing', job11 = 'working under the car', job12 = 'setting the toe', job13 = 'replacing', job14 = 'looking for the fault',
     gOil = 'Oil pressure', gWater = 'Water', gFuel = 'Fuel', gVolt = 'Voltage', oilAhead = 'Oil on track! Leaking: %s', oilSlip = 'You are driving on oil!', oilOut = 'No oil left, the engine is wearing out!', hotNow = 'The engine is overheating!',
     winReset = 'Windows back to default places', winEdit = 'Arrange windows (drag with the mouse)', winSize = 'Window size', winGauge = 'Show the gauges', vrFar = 'VR: window distance', vrUp = 'VR: window height', winHere = 'Drag me with the mouse',
-    testFault = 'Trigger a fault:',
+    testFault = 'Trigger a fault:', testTitle = 'FR Pit Repair: damage test', testOn = 'Test mode: on. Faults: see the "damage test" entry.', testOff = 'Test mode: off (TEST_MODE = 0)', testNone = 'No faults here because the admin has not enabled any. Set FAULTS = WSZYSTKO.', testHint = 'Test mode: cause damage from the light bulb icon in chat, "damage test"',
     setTitle = 'FR Pit Repair: controls', setLang = 'Language: %s (change)', setInfo = 'Keyboard: space, arrows, T, Backspace.\nGamepad: A, D-pad, X, B. Wheel: assign below.',
     bAct = 'Action', bPrev = 'Previous bolt', bNext = 'Next bolt', bQuit = 'Stop',
     test = 'Test (park in your own box):', testFront = 'Smash the front and windscreen', testRear = 'Smash the rear', testWheel = 'Bend the front right wheel', testAll = 'Everything', testClear = 'Clear damage',
@@ -4962,7 +4962,7 @@ function Q.fixed(st)
   if id == 'alternator' then D.volts = 1 end
   if id == 'lights' or id == 'alternator' then Q.lightsBack = Q.dark; Q.dark = nil end
   if id == 'wipers' then Q.wipersOff = nil end
-  if id == 'drs' then Q.call('allowCarDRS', 0, true) end
+  if id == 'drs' then Q.call('allowCarDRS', 0, false) end
   D.fault[id], D.known[id], D.cond[id], D.seen[id] = nil, nil, 100, 100
 end
 
@@ -5147,7 +5147,7 @@ function Q.update(dt)
       if Q.field(my, 'headlightsActive', false) then Q.dark = true; Q.call('setHeadlights', false) end
     end
     if f.wipers and now > (Q.wipeAt or 0) then Q.wipeAt = now + 0.5; if Q.field(my, 'wiperMode', 0) ~= 0 then Q.call('setWiperMode', 0) end end
-    if f.drs and now > (Q.drsAt or 0) then Q.drsAt = now + 2; Q.call('allowCarDRS', 0, false) end
+    if f.drs and now > (Q.drsAt or 0) then Q.drsAt = now + 2; Q.call('allowCarDRS', 0, true) end
     if Q.lightsBack then Q.lightsBack = nil; Q.call('setHeadlights', true) end
   end
   -- głośny wydech i huczące łożysko
@@ -5263,7 +5263,7 @@ function Q.reset()
   Q.plan, Q.age, Q.driven, Q.planAt, Q.answer = nil, 0, 0, nil, nil
   Q.grew, Q.worn, Q.dryTold, Q.hotTold, N.reopen = {}, 0, nil, nil, nil
   Q.weaken(0)
-  if Q.drsAt then Q.drsAt = nil; Q.call('allowCarDRS', 0, true) end
+  if Q.drsAt then Q.drsAt = nil; Q.call('allowCarDRS', 0, false) end
 end
 
 function Q.release()
@@ -5879,7 +5879,7 @@ end
 
 function W.vrDraw()
   if not sim.isVRConnected or not W.canvas or not W.shown() or R or M or sim.cameraMode ~= ac.CameraMode.Cockpit then return end
-  local eye = Q.field(my, 'driverEyePosition', nil) or vec3(0, my.aabbCenter.y + 0.25, -0.1)
+  local eye = Q.field(my, 'driverEyesPosition', nil) or vec3(0, my.aabbCenter.y + 0.25, -0.1)
   local k = math.min(1.1, saved.vrFar * 0.55)
   W.quad = W.quad or { async = true, pos = vec3(), width = 0.2, height = 0.1, up = vec3(0, 1, 0), textures = { txPanel = false }, values = { gWhite = 1 }, shader = quad.shader }
   W.quad.pos = my.bodyTransform:transformPoint(vec3(eye.x - 0.34 * k, eye.y - 0.2 + saved.vrUp, eye.z + 0.75 * k))
@@ -5932,6 +5932,8 @@ ac.onOnlineWelcome(function(_, config)
   S.load()
   N.load()
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
+  log('settings: TEST_MODE ' .. tostring(cfg.TEST_MODE) .. ', FAULTS ' .. tostring(cfg.FAULTS) .. ', DIFFICULTY ' .. tostring(cfg.DIFFICULTY))
+  if cfg.TEST_MODE ~= 0 then say(T('testHint'), 15, YELLOW) end
 end)
 
 ac.onSessionStart(function() clearAll() end)
@@ -5965,7 +5967,39 @@ local function simulate(body, susp, rear)
   dismissed, graceUntil = false, now + 2
 end
 
+local function crashButtons()
+  ui.text(T('test'))
+  if ui.button(T('testFront')) then simulate(true, false) end
+  if ui.button(T('testRear')) then simulate(false, false, true) end
+  if ui.button(T('testWheel')) then simulate(false, true) end
+  if ui.button(T('testAll')) then simulate(true, true, true) end
+  if ui.button(T('testClear')) then clearAll(); writeBody() end
+end
+
+-- Osobne okno testu: widać je na liście tylko przy TEST_MODE = 1
+ui.registerOnlineExtra(ui.Icons.Bug or ui.Icons.Repair, L.TEXT[lang].testTitle, function() return cfg.TEST_MODE ~= 0 end, function()
+  crashButtons()
+  ui.separator()
+  ui.text(T('testFault'))
+  local space = ui.availableSpace()
+  ui.childWindow('##frprFaults', vec2(math.max(space.x, 260), math.max(space.y, 220)), function()
+    local any
+    for _, b in ipairs(L.BOX) do if cfg.on[b[1]] then any = true; if ui.button(T('t_' .. b[1])) then Q.fixed({ fix = 'gearbox' }); Q.add('gearbox', nil, b[1]) end end end
+    for _, f in ipairs(L.FAULTS) do
+      if not f.game and f.id ~= 'gearbox' and cfg.on[f.id] then
+        any = true
+        if ui.button(partName(f.id)) then Q.add(f.id, f.at == 'wheel' and 1 or nil); dismissed = false end
+      end
+    end
+    if not any then ui.textWrapped(T('testNone')) end
+  end)
+  return false
+end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(340, 560))
+
 ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return true end, function()
+  ui.text('v' .. VERSION)
+  ui.textWrapped(T(cfg.TEST_MODE ~= 0 and 'testOn' or 'testOff'))
+  if cfg.TEST_MODE ~= 0 then crashButtons(); ui.separator() end
   if ui.button(T('setLang', lang)) then lang = lang == 'PL' and 'EN' or 'PL'; saved.lang = lang end
   ui.textWrapped(T('setInfo'))
   ui.separator()
@@ -5976,7 +6010,6 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
   if cfg.MECHANIC ~= 0 and ui.checkbox and ui.checkbox(T('crew'), saved.crew ~= 0) then saved.crew = saved.crew ~= 0 and 0 or 1 end
   if F.why then ui.textWrapped(T('crewWhy', F.why)) end
   if F.camWhy then ui.textWrapped(T('camWhy', F.camWhy)) end
-  ui.text('v' .. VERSION)
   if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
   if cfg.GAUGES ~= 0 and ui.checkbox and ui.checkbox(T('winGauge'), saved.gauge ~= 0) then saved.gauge = saved.gauge ~= 0 and 0 or 1 end
   if ui.slider then
@@ -5987,20 +6020,8 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
   end
   if not sim.isVRConnected and ui.checkbox and ui.checkbox(T('winEdit'), W.edit or false) then W.edit = not W.edit end
   if ui.button(T('winReset')) then W.reset() end
-  if cfg.TEST_MODE ~= 0 then
-    ui.separator()
-    ui.text(T('test'))
-    if ui.button(T('testFront')) then simulate(true, false) end
-    if ui.button(T('testRear')) then simulate(false, false, true) end
-    if ui.button(T('testWheel')) then simulate(false, true) end
-    if ui.button(T('testAll')) then simulate(true, true, true) end
-    if ui.button(T('testClear')) then clearAll(); writeBody() end
-    ui.text(T('testFault'))
-    for _, b in ipairs(L.BOX) do if cfg.on[b[1]] and ui.button(T('t_' .. b[1])) then Q.fixed({ fix = 'gearbox' }); Q.add('gearbox', nil, b[1]) end end
-    for _, f in ipairs(L.FAULTS) do if not f.game and f.id ~= 'gearbox' and cfg.on[f.id] and ui.button(partName(f.id)) then Q.add(f.id, f.at == 'wheel' and 1 or nil); dismissed = false end end
-  end
   return false
-end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(320, 460))
+end, nil, ui.OnlineExtraFlags.Tool, ui.WindowFlags.None, vec2(340, 640))
 
 -- Tabela rekordów: widzi i kopiuje ją każdy kierowca
 ui.registerOnlineExtra(ui.Icons.Trophy, 'FR Pit Repair: ' .. L.TEXT[lang].recTitle:lower(), function() return N.ready end, function()
