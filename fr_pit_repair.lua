@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.14.3'
+local VERSION = '0.15.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -33,6 +33,7 @@ L.DEFAULTS = {
   NUTS = 5,                -- nakrętki na koło, gdy nie da się ich odczytać z modelu auta (1 = centralna)
   NUTS_CARS = '',          -- liczba śrub dla wybranych aut, np. 'ks_porsche*:5, rss_gt*:1'
   MECHANIC = 1,            -- 1 = przy aucie widać mechanika z narzędziami
+  MECHANIC_URL = 'https://raw.githubusercontent.com/zepansrpl-creator/fr-pit-repair/main/crew_v1.zip', -- model mechanika
   BODY_MIN = 15,           -- od jakiego uszkodzenia nadwozia (km/h) strefa wymaga naprawy
   SUSP_MIN = 0.05,         -- od jakiego uszkodzenia zawieszenia (0-1)
   ENGINE_MIN = 700,        -- poniżej tylu punktów życia silnik wymaga naprawy (nowy = 1000)
@@ -56,7 +57,7 @@ L.DEFAULTS = {
   WING_PART = '?REAR_WING?, ?SPOILER?, ?WING_REAR?, ?ALERON?, EXT_WING?',
   WING_MIN = 40,           -- od jakiego uszkodzenia tyłu (km/h) do wymiany jest też spojler
   GLASS_MIN = 40,          -- to samo dla szyby, gdy gra nie mówi, czy pękła (uszkodzenie przodu)
-  MANUAL_PIT = 1,          -- 1 = mechanicy gry nie tankują, kierowca robi to sam
+  MANUAL_PIT = 1,          -- 1 = mechanicy gry nie tankują i nie zmieniają opon; wybór z okna pit stopu gry trafia na listę prac
   FUEL_LPS = 3,            -- litry na sekundę przy ręcznym tankowaniu
   FUEL_SIDE = 'R',         -- strona wlewu: L albo R
   EFFECTS = 1,             -- 1 = to, czego kierowca nie naprawi, przeszkadza w jeździe
@@ -360,7 +361,7 @@ L.TEXT = {
     recTitle = 'Najszybsze naprawy', recCopy = 'Kopiuj tabelę na Discorda', recCopied = 'Tabela skopiowana, wklej ją na Discordzie', recNone = 'Jeszcze nikt nic nie wymienił.', recHelp = 'z pomocą kolegi',
     recNew = '%s: %s, nowy rekord serwera!', recTime = '%s: %s', recPlace = '%s: %s, %d. miejsce w tabeli',
     r_wheel = 'Koło', r_arm = 'Koło z wahaczem', r_front = 'Przedni zderzak', r_rear = 'Tylny zderzak', r_side = 'Bok auta', r_wing = 'Spojler', r_glass = 'Przednia szyba',
-    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', crewWhy = 'Model mechanika z gry nie działa: %s', camWhy = 'Gra nie oddała kamery: %s', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
+    chat = 'Naprawa: %s. Razem %s', volume = 'Głośność', crew = 'Pokazuj mechanika', crewWhy = 'Model mechanika nie działa: %s', crewLoad = 'Model mechanika: pobieranie...', pitWish = 'Z okna pit stopu gry: %s', pitWheels = 'koła: %d', pitUndo = 'Opony i paliwo zakładasz sam: wybór z okna gry jest na liście prac', camWhy = 'Gra nie oddała kamery: %s', wing = 'spojler', glass = 'szyba', arm = 'wahacz', wheel = 'koło',
     kSpace = 'SPACJA', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEWY PRZYCISK MYSZY', kTrigger = 'SPUST',
     ballOff = 'Odkręć sworzeń wahacza', ballOn = 'Dokręć sworzeń wahacza', rodOff = 'Odkręć drążek kierowniczy', rodOut = 'Wyjmij krzywy drążek', rodIn = 'Załóż nowy drążek', rodOn = 'Dokręć drążek',
     discOff = 'Odkręć zacisk hamulca', discOut = 'Zdejmij starą tarczę i klocki', discIn = 'Załóż nową tarczę i klocki', discOn = 'Dokręć zacisk hamulca', bearOff = 'Ściągnij stare łożysko', bearOn = 'Wciśnij nowe łożysko',
@@ -419,7 +420,7 @@ L.TEXT = {
     recTitle = 'Fastest repairs', recCopy = 'Copy the table for Discord', recCopied = 'Table copied, paste it on Discord', recNone = 'Nobody has replaced anything yet.', recHelp = 'with a team-mate',
     recNew = '%s: %s, new server record!', recTime = '%s: %s', recPlace = '%s: %s, no. %d in the table',
     r_wheel = 'Wheel', r_arm = 'Wheel with arm', r_front = 'Front bumper', r_rear = 'Rear bumper', r_side = 'Side panel', r_wing = 'Rear wing', r_glass = 'Windscreen',
-    chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', crewWhy = 'The game\'s mechanic model does not work: %s', camWhy = 'The game did not give the camera: %s', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
+    chat = 'Repair: %s. Total %s', volume = 'Volume', crew = 'Show the mechanic', crewWhy = 'The mechanic model does not work: %s', crewLoad = 'Mechanic model: downloading...', pitWish = 'From the game\'s pit window: %s', pitWheels = 'wheels: %d', pitUndo = 'You fit tyres and fuel yourself: your choice from the game window is on the job list', camWhy = 'The game did not give the camera: %s', wing = 'rear wing', glass = 'windscreen', arm = 'suspension arm', wheel = 'wheel',
     kSpace = 'SPACE', kBack = 'BACKSPACE', kArrows = '← →', kMouse = 'LEFT MOUSE BUTTON', kTrigger = 'TRIGGER',
     ballOff = 'Undo the ball joint', ballOn = 'Tighten the ball joint', rodOff = 'Undo the tie rod', rodOut = 'Take the bent tie rod out', rodIn = 'Fit the new tie rod', rodOn = 'Tighten the tie rod',
     discOff = 'Undo the brake caliper', discOut = 'Take the old disc and pads off', discIn = 'Fit the new disc and pads', discOn = 'Tighten the brake caliper', bearOff = 'Pull the old bearing', bearOn = 'Press the new bearing in',
@@ -1478,6 +1479,35 @@ function L.around(a, b, hx, hz)
   best = best or {}
   best[#best + 1] = b
   return best
+end
+
+-- Wybór z okna pit stopu gry: { fuel = litry, wheel = { [koło] = mieszanka } }. Gra daje go tylko do odczytu.
+function L.pitWish(list, tyres)
+  local w = { fuel = 0, wheel = {} }
+  for _, x in ipairs(list or {}) do
+    local v = tonumber(x.value) or 0
+    if x.type == 'fuel' then w.fuel = math.max(w.fuel, v)
+    elseif x.type == 'compound' then
+      local lo, hi = tonumber(x.min) or 0, tonumber(x.max) or 0
+      -- pierwsza pozycja znaczy „bez zmiany”, gdy pozycji jest więcej niż mieszanek
+      local n = lo < 0 and v or hi - lo + 1 > #tyres and v - lo - 1 or v - lo
+      local t = n >= 0 and tyres[n + 1]
+      if t then
+        local name = tostring(x.name):upper()
+        local row = name:find('FRONT') and 0 or name:find('REAR') and 1
+        local side = name:find('LEFT') and 0 or name:find('RIGHT') and 1
+        local which, any = { [0] = 'LF', 'RF', 'LR', 'RR' }, nil
+        for i = 0, 3 do
+          local hit
+          if row or side then hit = (not row or row == math.floor(i / 2)) and (not side or side == i % 2)
+          else hit = name:find('%f[%a]' .. which[i] .. '%f[%A]') or name:find('%f[%a]' .. which[i]:reverse() .. '%f[%A]') end
+          if hit then w.wheel[i], any = t.idx, true end
+        end
+        if not any then for i = 0, 3 do w.wheel[i] = t.idx end end
+      end
+    end
+  end
+  return w
 end
 
 if FRPR_TEST then return L end
@@ -3178,7 +3208,7 @@ local function updateCamera(dt)
 end
 
 -------------------------------------------------------------------------------
--- 5b. Mechanik: model z gry (content/objects3D), kości ustawia skrypt
+-- 5b. Mechanik: własny model (crew_v1.zip, źródło w tools/crew), kości ustawia skrypt
 -------------------------------------------------------------------------------
 
 function F.mat(m) return mat4x4(vec4(m[1], m[2], m[3], 0), vec4(m[4], m[5], m[6], 0), vec4(m[7], m[8], m[9], 0), vec4(m[10], m[11], m[12], 1)) end
@@ -3187,7 +3217,7 @@ function F.read(raw)
   return { a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z }
 end
 F.AWAY = { 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -200, 0 }
-F.GUN = { tip = vec3(0, 0.153, 0.23), left = vec3(0.027, 0.054, -0.088), right = vec3(-0.147, 0.177, 0.016) } -- w układzie pistoletu z modelu
+F.GUN = { tip = vec3(0, 0.153, 0.23), left = vec3(0.01, 0.12, -0.095), right = vec3(-0.147, 0.177, 0.016) } -- w układzie pistoletu z modelu
 
 function F.drop(key)
   local f = F.list[key]
@@ -3264,12 +3294,44 @@ function F.trouble(key, why) -- kłopot z jednym mechanikiem nie wyłącza pozos
   F.later[key] = now + 5
 end
 
--- Gra chce ścieżki względem swojego folderu; pełną (z literą dysku) odrzuca jako „File is missing”
-F.PATHS = { 'content/objects3D/pitcrewtyre.kn5', 'content\\objects3D\\pitcrewtyre.kn5', '/content/objects3D/pitcrewtyre.kn5', false }
+-- Skryptowi z serwera gra nie pozwala czytać modeli z dysku („File is missing”), więc mechanik jest pobierany tak jak dźwięki
+F.PATHS = {}
 F.src = 1
+function F.load()
+  if F.asked or cfg.MECHANIC == 0 then return end
+  F.asked, F.askedAt = true, now
+  local function ready(path, how)
+    if not path or path == '' then return end
+    F.PATHS[#F.PATHS + 1] = path
+    log('mechanic model: ' .. how)
+    if #F.PATHS == 1 or F.tries == 2 then -- prostą postać zamieniamy na właściwą
+      F.src, F.tries, F.why = #F.PATHS, 0, nil
+      for key in pairs(F.list) do F.drop(key) end
+    end
+  end
+  local function second(why)
+    if F.second then return end
+    F.second = true
+    log('mechanic model, second way: ' .. tostring(why))
+    if not (web and web.loadRemoteModel) then F.src, F.tries, F.why = 1, 2, tostring(why); return end
+    web.loadRemoteModel(cfg.MECHANIC_URL, function(err, file)
+      if file and file ~= '' then ready(file, 'model ready') else F.src, F.tries, F.why = 1, 2, tostring(err or why) end
+    end)
+  end
+  F.retry = second
+  if not (web and web.loadRemoteAssets) then second('no loadRemoteAssets'); return end
+  web.loadRemoteAssets(cfg.MECHANIC_URL, function(err, folder)
+    if folder and folder ~= '' then ready(folder .. '/frpr_crew.kn5', 'assets ready') else second(err) end
+  end)
+end
+
 function F.noModel(key, f, why) -- następna ścieżka, a po ostatniej prosta postać
   if f.src == F.src then
-    if F.src < #F.PATHS then F.src = F.src + 1 else F.src, F.tries = 1, 2 end
+    if F.src < #F.PATHS then F.src = F.src + 1
+    else
+      F.src, F.tries = 1, 2
+      if F.retry then F.retry(why) end
+    end
   end
   F.trouble(key, why)
   F.later[key] = nil
@@ -3287,11 +3349,12 @@ function F.get(key)
     return f
   end
   if F.failed or F.later and F.later[key] and now < F.later[key] then return nil end
+  if #F.PATHS == 0 and (F.tries or 0) < 2 and now - (F.askedAt or now) < 20 then return nil end -- jeszcze się pobiera
   f = { src = F.src, tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key, t0 = now }
   F.list[key] = f
   local fineTools, whyTools = pcall(F.makeTools, f)
   if not fineTools then log('tools failed: ' .. tostring(whyTools)) end
-  if (F.tries or 0) >= 2 then -- dwa razy się nie udało: własna postać
+  if (F.tries or 0) >= 2 or #F.PATHS == 0 then -- dwa razy się nie udało: własna postać
     local ok, err = pcall(F.simpleBody, f)
     if not ok then F.failed = true; F.trouble(key, err); return nil end
     return f
@@ -3299,7 +3362,7 @@ function F.get(key)
   local ok, err = pcall(function()
     f.root = ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
     f.root:getTransformationRaw():set(F.mat(F.AWAY))
-    f.root:loadKN5Async(F.PATHS[f.src] or ac.getFolder(ac.FolderID.Root) .. '/content/objects3D/pitcrewtyre.kn5', function(e, loaded)
+    f.root:loadKN5Async(F.PATHS[f.src], function(e, loaded)
       if f.dead then return end
       local fine, why = pcall(function()
         if not loaded then error(e and e ~= '' and e or 'no model') end
@@ -4544,9 +4607,69 @@ local function countTimes()
   end
 end
 
+function W.wish() -- odczyt z gry; do logu trafia dokładnie to, co podała
+  if cfg.MANUAL_PIT == 0 or not ac.getPitstopSpinners then return nil end
+  local ok, list = pcall(ac.getPitstopSpinners)
+  if not ok or not list then return nil end
+  local out = {}
+  for _, x in ipairs(list) do out[#out + 1] = string.format('%s/%s=%s (%s..%s)', tostring(x.name), tostring(x.type), tostring(x.value), tostring(x.min), tostring(x.max)) end
+  local text = table.concat(out, ', ')
+  if text ~= W.wishLog then W.wishLog = text; log('pit window: ' .. text) end
+  local all = {}
+  for i = 0, 15 do
+    local short = ac.getTyresName and ac.getTyresName(0, i)
+    if not short or short == '' or all[#all] and all[#all].short == short then break end
+    all[#all + 1] = { idx = i, short = short }
+  end
+  return L.pitWish(list, all)
+end
+
+-- Mechanicy gry zakładają opony sami i nie da się ich zatrzymać, więc oddajemy stare: mieszankę, zużycie i przebicie
+function W.keepTyres()
+  if cfg.MANUAL_PIT == 0 then return end
+  local busy = crewBusy()
+  if busy and not W.busy then W.asked = W.wish() end -- wybór z chwili zatrzymania
+  if busy or W.busy or now < (W.checkTill or 0) then
+    if W.busy and not busy then W.checkTill = now + 1.5 end
+    local k = W.tyres
+    if k and not R and now > graceUntil then
+      for i = 0, 3 do
+        if my.wheels[i].tyreVirtualKM < k.km[i] - 0.05 or k.flat[i] and not my.wheels[i].isBlown then
+          if physics.setTyresCompound then physics.setTyresCompound(0, i, k.compound[i]) end
+          physics.setTyresVirtualKM(0, i, k.km[i])
+          if k.flat[i] then physics.blowTyres(0, i) end
+          if now > (W.undoAt or 0) then log('pit window: old tyres given back'); say(T('pitUndo'), 7, YELLOW) end
+          W.undoAt = now + 10
+        end
+      end
+    end
+  else
+    local k = { km = {}, compound = {}, flat = blownNow() }
+    for i = 0, 3 do k.km[i], k.compound[i] = my.wheels[i].tyreVirtualKM or 0, Q.field(my.wheels[i], 'tyreCompoundIndex', nil) or my.compoundIndex or 0 end
+    W.tyres = k
+  end
+  W.busy = busy
+end
+
+function W.quick(off) -- szybkie menu gry reaguje na te same strzałki, więc przy naszej liście i naprawie jest wyłączone
+  if cfg.MANUAL_PIT == 0 or not ac.disableQuickMenuPitstop or W.off == off then return end
+  W.off = off
+  ac.disableQuickMenuPitstop(off)
+end
+
 local function openMenu()
   local plan = L.defaultPlan(D, cfg, blownNow(), risk, my.compoundIndex)
   local rows, tyres, flat = {}, tyreList(), blownNow()
+  local wish = not W.used and (W.asked or W.wish()) or nil -- raz na postój
+  W.asked = nil
+  local wished = {}
+  if wish then
+    local n = 0
+    for i = 0, 3 do for _, t in ipairs(tyres) do if wish.wheel[i] == t.idx then plan.wheel[i] = t.idx; n = n + 1 end end end
+    if n > 0 then wished[1] = T('pitWheels', n) end
+    local litres = math.min(math.floor(wish.fuel), math.max(0, math.floor((my.maxFuel or 0) - my.fuel)))
+    if litres > 0 then plan.fuel = litres; wished[#wished + 1] = litres .. ' L' end
+  end
   -- values: { wartość w planie, tekst }; get/set łączą wiersz z planem
   local function row(label, values, get, set, effect)
     local r = { label = label, values = values, get = get, set = set, effect = effect }
@@ -4583,7 +4706,7 @@ local function openMenu()
   for i = 0, 3 do if not (plan.arm[i] or plan.wheel[i] or flat[i]) then wheelRow(i) end end
   local room = math.max(0, math.floor((my.maxFuel or 0) - my.fuel))
   if room > 0 then rows[#rows + 1] = { label = T('mFuel', math.floor(my.fuel)), fuel = room } end
-  M = { rows = rows, plan = plan, sel = 1, top = 1, release = true, info = N.info }
+  M = { rows = rows, plan = plan, sel = 1, top = 1, release = true, info = N.info or #wished > 0 and { T('pitWish', table.concat(wished, ', ')), GREEN } or nil }
   N.info, N.reopen = nil, nil
   countTimes()
 end
@@ -4629,6 +4752,7 @@ local function menuRowAt(x, y) -- punkt w układzie panelu
 end
 
 local function startMenu()
+  W.used = true
   local plan = M.plan
   M = nil
   startRepair(plan)
@@ -5720,7 +5844,7 @@ function script.update(dt)
   if sim.isReplayActive or sim.isPaused and not sim.isOnlineRace then return end
   G.menu = sim.isPaused or sim.isInMainMenu or false -- ESC online: świat jedzie dalej, więc naprawa trwa, ale klawisze należą do menu
   trackDamage()
-  if my.speedKmh > 20 then dismissed = false end
+  if my.speedKmh > 20 then dismissed, W.used, W.asked = false, nil, nil end
 
   trackGlass()
   -- mechanicy gry nie tankują za kierowcę
@@ -5728,6 +5852,8 @@ function script.update(dt)
   -- mechanicy gry
   if cfg.MANUAL_PIT ~= 0 and yes(my.isRefueling) and lastFuel and my.fuel > lastFuel + 0.05 then physics.setCarFuel(0, lastFuel)
   else lastFuel = my.fuel end
+  W.keepTyres()
+  W.quick(M ~= nil or R ~= nil)
 
   S.update()
   N.update(dt)
@@ -5993,10 +6119,10 @@ ac.onOnlineWelcome(function(_, config)
   pcall(math.randomseed, os.time() + (my.sessionID or 0) * 977)
   lang = saved.lang ~= '' and saved.lang or cfg.LANGUAGE
   parts, cuts, model, glass, N.ctx, F.nuts = {}, {}, nil, { list = {} }, {}, {}
-  if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(true) end
   if #cfg.on.bad > 0 then log('unknown names in FAULTS: ' .. table.concat(cfg.on.bad, ', ')) end
   F.engines, Q.times, Q.plan, Q.age = {}, nil, nil, 0
   S.load()
+  F.load()
   N.load()
   log('v' .. VERSION .. ' loaded, language ' .. lang .. ', VR ' .. tostring(sim.isVRConnected))
   log('settings: TEST_MODE ' .. tostring(cfg.TEST_MODE) .. ', FAULTS ' .. tostring(cfg.FAULTS) .. ', DIFFICULTY ' .. tostring(cfg.DIFFICULTY))
@@ -6022,7 +6148,7 @@ ac.onRelease(function()
   for id in pairs(hidden) do setPart(id, true) end
   if steering then physics.offsetUserSteering(0, false) end
   if cam then cam:dispose() end
-  if cfg.MANUAL_PIT ~= 0 and ac.disableQuickMenuPitstop then ac.disableQuickMenuPitstop(false) end
+  W.quick(false)
 end)
 
 local function simulate(body, susp, rear)
@@ -6075,7 +6201,7 @@ ui.registerOnlineExtra(ui.Icons.Repair, L.TEXT[lang].setTitle, function() return
     b[2]:control(vec2(260, 0))
   end
   if cfg.MECHANIC ~= 0 and ui.checkbox and ui.checkbox(T('crew'), saved.crew ~= 0) then saved.crew = saved.crew ~= 0 and 0 or 1 end
-  if F.why then ui.textWrapped(T('crewWhy', F.why)) end
+  if F.why then ui.textWrapped(T('crewWhy', F.why)) elseif cfg.MECHANIC ~= 0 and F.asked and #F.PATHS == 0 then ui.text(T('crewLoad')) end
   if F.camWhy then ui.textWrapped(T('camWhy', F.camWhy)) end
   if cfg.SOUNDS ~= 0 and ui.slider then saved.vol = ui.slider('##frprVol', saved.vol * 100, 0, 200, T('volume') .. ': %.0f%%') / 100 end
   if cfg.GAUGES ~= 0 and ui.checkbox and ui.checkbox(T('winGauge'), saved.gauge ~= 0) then saved.gauge = saved.gauge ~= 0 and 0 or 1 end

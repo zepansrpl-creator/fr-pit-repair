@@ -1,4 +1,4 @@
-# FR Pit Repair 0.14.3 (wersja testowa)
+# FR Pit Repair 0.15.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -111,7 +111,7 @@ Panel z instrukcją, listę prac i wskaźniki przeciągasz myszą, gdy auto stoi
 
 ## Mechanik i śruby
 
-Mechanik to postać z gry (`content/objects3D/pitcrewtyre.kn5`), którą skrypt ustawia przy aktualnej śrubie. Widać go też przy autach innych graczy. Kierowca może go wyłączyć w panelu „FR Pit Repair: sterowanie”. W VR widać tylko narzędzie, bo mechanikiem jest sam kierowca.
+Mechanik to własny model (`crew_v1.zip`, pobierany raz przez każdego gracza), który skrypt ustawia przy aktualnej śrubie. Widać go też przy autach innych graczy. Kierowca może go wyłączyć w panelu „FR Pit Repair: sterowanie”. W VR widać tylko narzędzie, bo mechanikiem jest sam kierowca.
 
 Skrypt sam odczytuje z modelu, ile śrub ma koło. Gdy się pomyli, wpisz auto w `NUTS_CARS`.
 
@@ -207,7 +207,8 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `WING_PART` | lista nazw | nazwy spojlera w modelu auta |
 | `WING_MIN` | `40` | od jakiego uszkodzenia tyłu do wymiany jest też spojler |
 | `GLASS_MIN` | `40` | od jakiego uszkodzenia przodu pęka szyba, gdy gra nie podaje jej stanu |
-| `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują, a szybkie menu pit stopu jest wyłączone |
+| `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują i nie zmieniają opon; to, co kierowca zaznaczy w oknie pit stopu gry (opony, paliwo), samo zaznacza się na liście prac |
+| `MECHANIC_URL` | adres `crew_v1.zip` | skąd gra pobiera model mechanika |
 | `FUEL_LPS` | `3` | litry na sekundę przy tankowaniu |
 | `FUEL_SIDE` | `R` | strona wlewu: `L` albo `R` |
 | `EFFECTS` | `1` | `1` = nienaprawione uszkodzenia przeszkadzają w jeździe |
@@ -225,7 +226,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.14.3 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.15.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -280,6 +281,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.15.0**: nowy mechanik (własny model z logo FR Mods, pobierany raz, ok. 3,6 MB); opony i paliwo zaznaczone w oknie pit stopu gry przechodzą na listę prac, a gra nie zakłada opon za kierowcę.
 - **0.14.3**: na dole listy prac zawsze widać, czym zatwierdzić (klawisz `T`, na padzie `X`, myszą zielony przycisk) i czym zamknąć; po ESC w grze online auto zostaje na podnośniku.
 - **0.14.2**: mechanik z gry zamiast prostej postaci (skrypt podawał grze ścieżkę, której nie przyjmowała); auto na podnośniku idzie w górę od razu po pompnięciu.
 - **0.14.1**: osobne okno „test uszkodzeń”, przyciski kraksy na górze okna sterowania, napis czy tryb testowy jest włączony, ustawienia w logu; naprawiona odwrócona blokada DRS przy awarii DRS i położenie wskaźników w VR.

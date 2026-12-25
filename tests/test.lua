@@ -186,7 +186,9 @@ local function boot(opt)
     function a:setPosition(q) assert(q.x); a.pos = q end; function a:start() a.on = true end; function a:dispose() a.on, a.dead = false, true end; return a end }
   JSON = { stringify = function(d) return d end, parse = function(x) return x end }; E.posts = {}
   ac.getServerIP = function() return '51.83.129.237' end; ac.getServerPortHTTP = function() return 8103 end
-  web = { post = function(url, h, body, f) E.posts[#E.posts + 1] = { url = url, d = body }; f(opt.weberr, { status = opt.webstatus or 200, body = { rec = opt.webrec or '' } }) end, loadRemoteAssets = function(url, f) E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
+  web = { post = function(url, h, body, f) E.posts[#E.posts + 1] = { url = url, d = body }; f(opt.weberr, { status = opt.webstatus or 200, body = { rec = opt.webrec or '' } }) end, loadRemoteModel = function(url, f) if opt.nomodel == 'all' then f('err') else f(nil, 'cache/model.kn5') end end, loadRemoteAssets = function(url, f)
+    if url:find('crew') then if opt.late then E.lateModel = function() f(nil, 'cache/crew') end elseif opt.nomodel then f('err') else f(nil, 'cache/crew') end return end
+    E.zip = url; f(opt.nosound and 'err' or nil, not opt.nosound and 'dir' or nil) end }
   physics = {}
   for _, n in ipairs({ 'setCarEngineLife', 'setCarFuel', 'setTyresVirtualKM', 'blowTyres', 'setGripDecrease', 'forceUserBrakesFor', 'lockUserControlsFor', 'offsetUserSteering', 'forceUserThrottleFor', 'setCarRestrictor', 'lockUserGearboxFor', 'allowCarDRS', 'engageGear' }) do physics[n] = call(n) end
   physics.awakeCar = function() end
@@ -420,7 +422,7 @@ boot(); park(); open(); check('wszystkie koła', toRow('Wszystkie koła')); pres
 boot(); park(); open(); check('paliwo', toRow('Paliwo (jest 33 L)')); press('sp'); press('sp'); press('l'); check('litry', MARK():find('+9 L', 1, true) ~= nil); for _ = 1, 20 do press('u'); if shown('1/') then break end end
 press('sp'); check('wlew', shown('Otwórz wlew paliwa')); key(1, 0.05); check('kanister', shown('Tankuj') and find('can') ~= nil); E.keys.sp = true; run(1); check('leje się', shown('/ 9 L') and E.car.fuel > 34 and E.car.fuel < 37); E.keys.sp = nil; run(0.5); local f0 = E.car.fuel; run(1); check('puszczenie zatrzymuje', E.car.fuel == f0)
 E.keys.sp = true; run(3); E.keys.sp = nil; run(0.1); check('zatankowane', math.abs(E.car.fuel - 42) < 0.01 and shown('Zamknij wlew')); key(1, 0.05); run(0.1); check('kanister znika', not find('can') and calls('reset') == 0)
-boot(); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('mechanicy nie tankują', E.car.fuel == 33 and E.quick == true); E.release(); check('menu gry oddane', E.quick == false)
+boot(); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('mechanicy nie tankują', E.car.fuel == 33); E.release(); check('menu gry oddane', E.quick == false)
 boot({ cfg = { MANUAL_PIT = 0 } }); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('wyłączone: mechanicy tankują', E.car.fuel == 40)
 -- przednia szyba
 local function crack(mesh, node) boot(); E.nodes[#E.nodes + 1] = { 'CRACK', { 'DAMAGE_GLASS_CENTER_1' }, vec3(), { vec3(-0.6, 0.85, 0.7), vec3(0.6, 0.85, 0.7), vec3(0, 1.1, 0.2) }, { 0, 1, 2 }, 1, hide = mesh }; E.nodeOn = node end
@@ -556,13 +558,31 @@ do
 end
 do -- ścieżka modelu mechanika: najpierw względem folderu gry, potem inne zapisy
   local function crewWith(f) boot({ kn5 = f }); E.kn5 = {}; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(4); local simple; for _, c in ipairs(E.crew) do if not c.dead and c.id:find('crewBody') then simple = true end end; return simple end
-  local simple = crewWith(function(p) return p == 'content/objects3D/pitcrewtyre.kn5' end); check('model: ścieżka względna od razu', not simple and #E.kn5 == 1)
-  simple = crewWith(function(p) return p:find('\\', 1, true) end); check('model: druga ścieżka po pierwszej', not simple and #E.kn5 == 2)
-  simple = crewWith(function() return false end); check('model: wszystkie ścieżki, potem prosta postać', simple and #E.kn5 == 4)
+  local simple = crewWith(function(p) return p == 'cache/crew/frpr_crew.kn5' end); check('model: z paczki od razu', not simple and #E.kn5 == 1)
+  simple = crewWith(function(p) return p == 'cache/model.kn5' end); check('model: drugi sposób pobrania', not simple and #E.kn5 == 2)
+  simple = crewWith(function() return false end); check('model: nic nie działa, prosta postać', simple)
+  local function count() local simple, full = 0, 0; for _, c in ipairs(E.crew) do if not c.dead then if c.id:find('crewBody') then simple = simple + 1 elseif c.refs then full = full + 1 end end end return simple, full end
+  boot({ late = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); local a, b = count(); check('pobieranie: bez postaci', a == 0 and b == 0); run(20); a, b = count(); check('długo: prosta postać', a > 0 and b == 0); E.lateModel(); run(1); a, b = count(); check('po pobraniu: właściwa', a == 0 and b == 1)
+  boot({ nomodel = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(2); a, b = count(); check('paczka nie działa: loadRemoteModel', b == 1)
+end
+do -- wybór z okna pit stopu gry
+  local tyres = { { idx = 0 }, { idx = 1 }, { idx = 2 } }
+  local function wish(l) local w = L.pitWish(l, tyres); return string.format('%s %s %s %s %s', w.fuel, tostring(w.wheel[0]), tostring(w.wheel[1]), tostring(w.wheel[2]), tostring(w.wheel[3])) end
+  check('okno: bez zmian', wish({ { name = 'TYRES', type = 'compound', value = 0, min = 0, max = 3 }, { name = 'FUEL', type = 'fuel', value = 0, min = 0, max = 60 } }) == '0 nil nil nil nil')
+  check('okno: wszystkie', wish({ { name = 'TYRES', type = 'compound', value = 2, min = 0, max = 3 } }) == '0 1 1 1 1')
+  check('okno: -1 = bez zmian', wish({ { name = 'TYRES', type = 'compound', value = -1, min = -1, max = 2 } }) == '0 nil nil nil nil' and wish({ { name = 'TYRES', type = 'compound', value = 0, min = -1, max = 2 } }) == '0 0 0 0 0')
+  check('okno: przód', wish({ { name = 'TYRES_FRONT', type = 'compound', value = 1, min = 0, max = 3 }, { name = 'FUEL', type = 'fuel', value = 20, min = 0, max = 60 } }) == '20 0 0 nil nil')
+  check('okno: jedno koło', wish({ { name = 'TYRE_LR', type = 'compound', value = 3, min = 0, max = 3 } }) == '0 nil nil 2 nil')
+  boot(); ac.getPitstopSpinners = function() return { { name = 'TYRES_FRONT', type = 'compound', value = 1, min = 0, max = 3 }, { name = 'FUEL', type = 'fuel', value = 20, min = 0, max = 60 } } end
+  run(1); check('menu gry dostępne w jeździe', not E.quick); park(); E.car.isChangingTyres = 'true'; run(0.5); for i = 0, 1 do E.car.wheels[i].tyreVirtualKM = 0 end; E.calls = {}
+  run(0.1); local back = 0; for _, c in ipairs(E.calls) do if c[1] == 'setTyresVirtualKM' or c[1] == 'km' then back = back + 1 end end; check('stare opony oddane: ' .. back, back >= 2)
+  for i = 0, 1 do E.car.wheels[i].tyreVirtualKM = 10 + i end; E.car.isChangingTyres = false; run(3); key(1, 0.7)
+  check('wybór na liście', shown('Z okna pit stopu gry: koła: 2, 20 L') and shown('prace: 3')); check('menu gry schowane przy liście', E.quick == true)
+  E.keys.t = true; run(0.05); E.keys.t = nil; run(0.1); check('zaczyna z wyborem z okna', shown('nakrętk') or shown('podnośnik'))
 end
 boot({ nocrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('bez modelu naprawa działa', shown('Odkręć nakrętki')); run(12); do local body, tools = 0, 0; for _, c in ipairs(E.crew) do if not c.dead then if c.id:find('crewBody') then body = body + 1 elseif c.id:find('wrench') or c.id:find('torque') then tools = tools + 1 end end end
   check('zastępcza postać i narzędzia: ' .. body .. ' ' .. tools, body >= 15 and tools > 0); local a, b; for _, c in ipairs(E.crew) do if not c.dead and c.id:find('crewBody') then a = a or c end end; b = a.m:transformPoint(vec3()); check('stoi przy aucie', math.abs(b.x) < 3 and math.abs(b.z) < 4 and b.y > 0.2 and b.y < 1.6) end
-do local said = {}; ui.text, ui.textWrapped = function(t) said[t] = true end, function(t) said[t] = true end; E.panel(); local ok; for t in pairs(said) do if t:find('Model mechanika z gry nie działa: no file', 1, true) then ok = true end end; check('powód w oknie sterowania', ok) end
+do local said = {}; ui.text, ui.textWrapped = function(t) said[t] = true end, function(t) said[t] = true end; E.panel(); local ok; for t in pairs(said) do if t:find('Model mechanika nie działa: no file', 1, true) then ok = true end end; check('powód w oknie sterowania', ok) end
 seen = robot(function(v) E.keys.sp = v end); run(3); do local left = 0; for _, c in ipairs(E.crew) do if not c.dead then left = left + 1 end end; check('postać znika po naprawie', left == 0) end
 do boot(); local grab, tries = ac.grabCamera, 0; ac.grabCamera = function(...) tries = tries + 1; if tries < 3 then return nil, 'busy' end return grab(...) end; crash(60); park(); key(1, 0.7); key(1, 0.05); run(5); check('kamera: ponawia', tries == 3 and E.cam ~= nil) end
 boot({ cfg = { MECHANIC = 0 } }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('mechanik wyłączony', #E.crew == 0 and shown('Odkręć nakrętki'))
