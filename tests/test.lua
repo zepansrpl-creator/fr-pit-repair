@@ -146,7 +146,9 @@ local function boot(opt)
     end
     function s:createNode(id) local n = { id = id, m = mat() }; local own = id:find('crew') or id:find('wrench') or id:find('torque') or id:find('glue'); local where = own and E.crew or E.copies; where[#where + 1] = n
       function n:loadKN5Async(file, f) -- szkielet mechanika: SKEL = { { nazwa, numer rodzica, wiersze } }
+        E.kn5 = E.kn5 or {}; E.kn5[#E.kn5 + 1] = file
         if opt.nocrew then f('no file') return end
+        if opt.kn5 and not opt.kn5(file) then f('File is missing') return end
         local refs = {}
         for k, b in ipairs(SKEL) do refs[k] = { b = b, raw = mat4x4(unpack(b[3])) }; local r = refs[k]; r.raw.row1, r.raw.row2, r.raw.row3, r.raw.row4 = unpack(b.rows)
           function r:name() return b[1] end; function r:getTransformationRaw() return r.raw end
@@ -532,6 +534,12 @@ do
   check('kolano przy ziemi', math.min(at('RIG_Shin_L').y, at('RIG_Shin_R').y) < 0.2); check('stoi z boku auta', at('RIG_Center').x < -1.1)
   local m, far = wrench.m:transformVector(vec3(0, 1, 0)), 0; run(0.2, function() far = math.max(far, wrench.m:transformVector(vec3(0, 1, 0)):distance(m)) end); check('klucz się rusza', far > 0.05)
   E.keys.sp = nil; run(0.1); E.release(); local left = 0; for _, c in ipairs(E.crew) do if not c.dead then left = left + 1 end end; check('mechanik posprzątany', left == 0)
+end
+do -- ścieżka modelu mechanika: najpierw względem folderu gry, potem inne zapisy
+  local function crewWith(f) boot({ kn5 = f }); E.kn5 = {}; crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(4); local simple; for _, c in ipairs(E.crew) do if not c.dead and c.id:find('crewBody') then simple = true end end; return simple end
+  local simple = crewWith(function(p) return p == 'content/objects3D/pitcrewtyre.kn5' end); check('model: ścieżka względna od razu', not simple and #E.kn5 == 1)
+  simple = crewWith(function(p) return p:find('\\', 1, true) end); check('model: druga ścieżka po pierwszej', not simple and #E.kn5 == 2)
+  simple = crewWith(function() return false end); check('model: wszystkie ścieżki, potem prosta postać', simple and #E.kn5 == 4)
 end
 boot({ nocrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); check('bez modelu naprawa działa', shown('Odkręć nakrętki')); run(12); do local body, tools = 0, 0; for _, c in ipairs(E.crew) do if not c.dead then if c.id:find('crewBody') then body = body + 1 elseif c.id:find('wrench') or c.id:find('torque') then tools = tools + 1 end end end
   check('zastępcza postać i narzędzia: ' .. body .. ' ' .. tools, body >= 15 and tools > 0); local a, b; for _, c in ipairs(E.crew) do if not c.dead and c.id:find('crewBody') then a = a or c end end; b = a.m:transformPoint(vec3()); check('stoi przy aucie', math.abs(b.x) < 3 and math.abs(b.z) < 4 and b.y > 0.2 and b.y < 1.6) end

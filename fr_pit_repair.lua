@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.14.1'
+local VERSION = '0.14.2'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -1014,12 +1014,13 @@ end
 function L.jackForce(j, y, target, mass, dt)
   local v = (y - (j.y or y)) / dt
   j.y, j.v = y, (j.v or 0) + (v - (j.v or 0)) * 0.6
-  local want = math.max(-0.12, math.min(0.12, (target - y) * 5))
+  local k = math.max(0, math.min(1, (target - y - 0.015) / 0.02)) -- 1 = daleko pod celem: szybko w górę; 0 = blisko: łagodnie
+  local want = math.max(-0.12, math.min(0.12 + 0.08 * k, (target - y) * 4))
   local e = want - j.v
   local g = mass * 9.81
-  j.ff = math.max(0, math.min(g * 0.8, (j.ff or g * 0.1) + e * mass * 20 * dt))
-  if j.v > 0.6 then j.ff = 0; return 0 end
-  return math.max(0, math.min(g, j.ff + e * mass * 2.4))
+  j.ff = math.max(0, math.min(g * 0.8, (j.ff or g * 0.3) + e * mass * (20 + 15 * k) * dt))
+  if j.v > 0.7 then j.ff = j.ff * 0.5; return 0 end
+  return math.max(0, math.min(g, j.ff + e * mass * (3 + 3 * k)))
 end
 
 -- Nazwy od siatki w górę, tylko z wnętrza modelu auta. Węzły samej gry (powyżej korzenia modelu) mają własne
@@ -3261,6 +3262,17 @@ function F.trouble(key, why) -- kłopot z jednym mechanikiem nie wyłącza pozos
   F.later[key] = now + 5
 end
 
+-- Gra chce ścieżki względem swojego folderu; pełną (z literą dysku) odrzuca jako „File is missing”
+F.PATHS = { 'content/objects3D/pitcrewtyre.kn5', 'content\\objects3D\\pitcrewtyre.kn5', '/content/objects3D/pitcrewtyre.kn5', false }
+F.src = 1
+function F.noModel(key, f, why) -- następna ścieżka, a po ostatniej prosta postać
+  if f.src == F.src then
+    if F.src < #F.PATHS then F.src = F.src + 1 else F.src, F.tries = 1, 2 end
+  end
+  F.trouble(key, why)
+  F.later[key] = nil
+end
+
 function F.get(key)
   local f = F.list[key]
   if f then
@@ -3273,7 +3285,7 @@ function F.get(key)
     return f
   end
   if F.failed or F.later and F.later[key] and now < F.later[key] then return nil end
-  f = { tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key, t0 = now }
+  f = { src = F.src, tools = {}, step = 0, kneel = 0, yaw = 0, t = 0, key = key, t0 = now }
   F.list[key] = f
   local fineTools, whyTools = pcall(F.makeTools, f)
   if not fineTools then log('tools failed: ' .. tostring(whyTools)) end
@@ -3285,7 +3297,7 @@ function F.get(key)
   local ok, err = pcall(function()
     f.root = ac.findNodes('dynamicRoot:yes'):createNode('frpr_crew_' .. key, false)
     f.root:getTransformationRaw():set(F.mat(F.AWAY))
-    f.root:loadKN5Async(ac.getFolder(ac.FolderID.Root) .. '/content/objects3D/pitcrewtyre.kn5', function(e, loaded)
+    f.root:loadKN5Async(F.PATHS[f.src] or ac.getFolder(ac.FolderID.Root) .. '/content/objects3D/pitcrewtyre.kn5', function(e, loaded)
       if f.dead then return end
       local fine, why = pcall(function()
         if not loaded then error(e and e ~= '' and e or 'no model') end
@@ -3303,12 +3315,13 @@ function F.get(key)
         local rig, missing = G.rig(bones)
         if not rig then error('bone ' .. tostring(missing) .. ' not found among ' .. #bones) end
         f.rig, f.refs = rig, refs
-        log('mechanic ' .. key .. ': ' .. #bones .. ' bones')
+        F.why = nil
+        log('mechanic ' .. key .. ': ' .. #bones .. ' bones, path ' .. f.src)
       end)
-      if not fine then F.tries = (F.tries or 0) + 1; F.trouble(key, why); F.later[key] = nil end
+      if not fine then F.noModel(key, f, why) end
     end)
   end)
-  if not ok then F.tries = (F.tries or 0) + 1; F.trouble(key, err); F.later[key] = nil; return nil end
+  if not ok then F.noModel(key, f, err); return nil end
   return f
 end
 
@@ -4320,7 +4333,7 @@ local function updateRepair(dt)
     -- krok kończy się, gdy auto naprawdę wisi (albo po 4 s, gdyby gra nie pozwoliła go unieść)
     if t.count == pumps then
       t.wait = (t.wait or 0) + dt
-      if (R.remote and t.wait > 1 or jackRise(J) > (N.lift(J) - 0.05) * 0.75) and t.wait > 0.6 or t.wait > 4 then completeTarget(t) end
+      if (R.remote and t.wait > 1 or jackRise(J) > (N.lift(J) - 0.05) * 0.75) and t.wait > 0.35 or t.wait > 4 then completeTarget(t) end
     end
   elseif kind == 'hold' then
     R.started = act
