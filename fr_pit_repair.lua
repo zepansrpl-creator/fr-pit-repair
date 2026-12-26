@@ -5,7 +5,7 @@
 -- (c) 2026 Maciej Szczepaniak. All rights reserved.
 -- Konfiguracja: sekcja [FR_PIT_REPAIR] w CSP Extra Options serwera, opis w README.md.
 
-local VERSION = '0.16.0'
+local VERSION = '0.17.0'
 
 -------------------------------------------------------------------------------
 -- 1. Czysta logika (bez API gry), testowana w tests/test.lua
@@ -1466,6 +1466,73 @@ function L.tubes(paths, radius) -- rurki o 8 bokach wzdłuż łamanych; zwraca w
   return verts, inds
 end
 
+-- Wlew paliwa: okrągły element na boku auta, za kabiną ----------------------------------------------
+-- s: kawałek siatki z L.islands. Zwraca { p = środek, n = kierunek na zewnątrz, r = promień } albo nil
+function L.roundSpot(xs, ys, zs, s)
+  local seen, vs, cx, cy, cz = {}, {}, (s.x0 + s.x1) / 2, (s.y0 + s.y1) / 2, (s.z0 + s.z1) / 2
+  for _, v in ipairs(s.tris) do if not seen[v] then seen[v] = true; vs[#vs + 1] = v end end
+  if #vs < 12 then return nil end
+  -- oś: kierunek, w którym punkty są najmniej rozrzucone
+  local a, b, c, d, e, f = 0, 0, 0, 0, 0, 0
+  for _, v in ipairs(vs) do
+    local x, y, z = xs[v] - cx, ys[v] - cy, zs[v] - cz
+    a, b, c, d, e, f = a + x * x, b + y * y, c + z * z, d + x * y, e + x * z, f + y * z
+  end
+  local t = a + b + c
+  local n = vec3(1, 0.4, 0.1)
+  for _ = 1, 60 do n = vec3((t - a) * n.x - d * n.y - e * n.z, (t - b) * n.y - d * n.x - f * n.z, (t - c) * n.z - e * n.x - f * n.y):normalize() end
+  if n.x * cx < 0 then n = n * -1 end
+  if math.abs(n.x) < 0.6 then return nil end
+  local u = vec3(-n.z, 0, n.x):normalize()
+  local w = vec3(n.y * u.z - n.z * u.y, n.z * u.x - n.x * u.z, n.x * u.y - n.y * u.x)
+  local far, top, pts = 0, -1, {}
+  for k, v in ipairs(vs) do
+    local q = vec3(xs[v] - cx, ys[v] - cy, zs[v] - cz)
+    local h, i = q:dot(u), q:dot(w)
+    pts[k] = { math.sqrt(h * h + i * i), math.atan2(i, h) }
+    far, top = math.max(far, pts[k][1]), math.max(top, q:dot(n))
+  end
+  if far < 0.035 or far > 0.12 then return nil end
+  local slots, full = {}, 0 -- obwód musi być pełny
+  for _, q in ipairs(pts) do if q[1] > far * 0.93 then slots[math.floor((q[2] + math.pi) / (2 * math.pi) * 8) % 8] = true end end
+  for k = 0, 7 do if slots[k] then full = full + 1 end end
+  if full < 8 then return nil end
+  return { p = vec3(cx, cy, cz) + n * top, n = n, r = far }
+end
+
+-- Gdy model nie ma wlewu: punkt na karoserii, w którym promień z boku trafia w bok auta
+-- hits: { [wysokość] = { x, nx, ny, nz } } od góry; wybiera najwyższe miejsce, w którym blacha jest w miarę pionowa
+function L.flatSpot(hits)
+  for _, h in ipairs(hits) do if h.x and math.abs(h.n.x) > 0.75 then return h end end
+  for _, h in ipairs(hits) do if h.x and math.abs(h.n.x) > 0.5 then return h end end
+end
+
+-- Bryła obrotowa: axis od a w kierunku dir, profile = { { odległość, promień }, ... }
+function L.lathe(a, dir, profile, sides)
+  sides = sides or 20
+  local verts, inds = {}, {}
+  local u = math.abs(dir.y) > 0.99 and vec3(1, 0, 0) or vec3(-dir.z, 0, dir.x):normalize()
+  local w = vec3(u.y * dir.z - u.z * dir.y, u.z * dir.x - u.x * dir.z, u.x * dir.y - u.y * dir.x)
+  for i = 2, #profile do
+    local p, q = profile[i - 1], profile[i]
+    local len = math.sqrt((q[1] - p[1]) ^ 2 + (q[2] - p[2]) ^ 2)
+    local out, along = (q[1] - p[1]) / len, (p[2] - q[2]) / len
+    local first = #verts
+    for k = 0, sides do
+      local g = k / sides * 2 * math.pi
+      local side = u * math.cos(g) + w * math.sin(g)
+      local n = side * out + dir * along
+      verts[#verts + 1] = { p = a + dir * p[1] + side * p[2], n = n }
+      verts[#verts + 1] = { p = a + dir * q[1] + side * q[2], n = n }
+    end
+    for k = 0, sides - 1 do
+      local v = first + k * 2
+      for _, x in ipairs({ v, v + 1, v + 2, v + 1, v + 3, v + 2, v, v + 2, v + 1, v + 1, v + 2, v + 3 }) do inds[#inds + 1] = x end
+    end
+  end
+  return verts, inds
+end
+
 -- Śruby koła odczytane z modelu auta --------------------------------------------------------------
 -- list: osobne kawałki siatek koła (ramki względem piasty, x rośnie na zewnątrz auta, tris = lista wierzchołków)
 -- Zwraca liczbę śrub i ich położenia { y, z, x }: 3-10 śrub na okręgu, 1 = centralna, nil = nie wiadomo
@@ -2180,9 +2247,7 @@ local function makeTargets(st)
       add(vec3(b.x0 * 0.9, b.y0, b.z1)); add(vec3(b.x0 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.7, b.y1, b.z0)); add(vec3(b.x1 * 0.9, b.y0, b.z1))
     else add(vec3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.z0 + b.z1) / 2)) end
   elseif st.at == 'fuel' then
-    local _, left = wheelLocal(0)
-    local p = wheelLocal(2)
-    add(vec3((tostring(cfg.FUEL_SIDE):upper() == 'L' and left or -left) * (math.abs(p.x) + 0.1), p.y + 0.45, p.z + 0.05))
+    add(F.filler(true).p)
   else
     local c, d = cw.aabbCenter, cw.aabbSize
     local back = cw.enginePosition == 2 or cw.enginePosition == 3
@@ -2241,7 +2306,8 @@ local function eyeLocal(st)
     return m + (st.at == 'wing' and vec3(0.8, 0.8, -2.1) or vec3(0.7, 0.75, 2.2)), m
   elseif st.at == 'fuel' then
     local p = R.targets[1].p
-    return p + vec3((p.x > 0 and 1 or -1) * 1.7, 0.45, 0.5), p
+    local s = p.x > 0 and 1 or -1 -- od przodu, żeby mechanik nie zasłaniał wlewu
+    return p + vec3(s * 1.55, 0.6, 1.65), p + vec3(s * 0.25, 0.02, -0.12)
   end
   local t = R.targets[1].p
   return t + vec3(d.x / 2 + 0.7, 0.8, 0), t
@@ -2293,6 +2359,120 @@ local function isShown(ref)
     n = n:getParent()
   end
   return true
+end
+
+-- Wlew paliwa: szukany raz na auto, po jednej siatce na klatkę; wait = dokończ od razu
+F.fillers = {}
+function F.fillerSide()
+  local _, left = wheelLocal(0)
+  return tostring(cfg.FUEL_SIDE):upper() == 'L' and left or -left
+end
+function F.filler(wait)
+  local key = cw.index
+  local f = F.fillers[key]
+  if not f then
+    f = {}
+    F.fillers[key] = f
+    f.job = coroutine.create(function() F.findFiller(f) end)
+  end
+  if f.job then
+    repeat
+      local ok, err = coroutine.resume(f.job)
+      if not ok then log('fuel filler: ' .. tostring(err)); f.job = nil
+      elseif coroutine.status(f.job) == 'dead' then f.job = nil end
+    until not wait or not f.job
+  end
+  if f.best then return f.best end
+  local s, p = F.fillerSide(), wheelLocal(2)
+  return { p = vec3(s * (math.abs(p.x) + 0.1), p.y + 0.45, p.z + 0.05), n = vec3(s, 0, 0) }
+end
+
+function F.findFiller(f)
+  local want, w, open = F.fillerSide(), wheelLocal(2), cw.isOpenWheeler
+  local radius = cw.wheels[2].tyreRadius and cw.wheels[2].tyreRadius > 0.1 and cw.wheels[2].tyreRadius or 0.32
+  local z0, z1 = w.z - 0.4, w.z + 1.4
+  local aims = {} -- kilka miejsc wzdłuż auta, od najlepszego
+  for _, dz in ipairs(open and { 0.95, 1.15, 0.75 } or { 0.1, 0.45, 0.8 }) do
+    local a = { z = w.z + dz, hits = {} }
+    for y = open and 0.8 or 0.3, open and 0.35 or dz > 0.2 and -0.3 or 0.1, -0.04 do a.hits[#a.hits + 1] = { y = (open and 0 or w.y + radius) + y } end
+    aims[#aims + 1] = a
+  end
+  local low = w.y + 0.15 -- niżej nie szukamy okrągłych wlewów
+  local list = {}
+  local all = ac.findNodes('carRoot:' .. cw.index):findMeshes('?')
+  for m = 1, all:size() do
+    local ref = all:at(m)
+    local path = table.concat((upperPath(ref)), ' ')
+    if not path:find('FRPR') and not path:find('WHEEL') and not path:find('RIM_') and not path:find('SUSP') and not path:find('DRIVER') and not path:find('COCKPIT_LR') and not path:find('STEER') and not path:find('DAMAGE_GLASS') and isShown(ref) then list[#list + 1] = { ref = ref, path = path } end
+  end
+  list = (function() -- tylko najdokładniejszy model auta
+    local refs, by = {}, {}
+    for _, x in ipairs(list) do refs[#refs + 1] = x.ref; by[x.ref] = x end
+    local r = {}
+    for _, ref in ipairs((bestModel(refs))) do r[#r + 1] = by[ref] end
+    return r
+  end)()
+  local spots = {}
+  for _, x in ipairs(list) do
+    local verts, inds = x.ref:getVertices(), x.ref:getIndices()
+    if verts and inds and verts:size() > 0 then
+      local xs, ys, zs = carVerts(x.ref, verts)
+      local near, any = {}, false
+      for v = 0, verts:size() - 1 do if zs[v] > z0 and zs[v] < z1 and ys[v] > low and ys[v] < 1.45 and math.abs(xs[v]) > 0.3 then near[v], any = true, true end end
+      if any or open then
+        local raw, some, k = inds.raw, {}, 0
+        local clear = x.path:find('GLASS') or tostring(x.ref:materialName()):upper():find('GLASS')
+        for t = 0, inds:size() - 3, 3 do
+          local a, b, c = raw[t], raw[t + 1], raw[t + 2]
+          if near[a] and near[b] and near[c] then some[k], some[k + 1], some[k + 2] = a, b, c; k = k + 3 end
+          if not clear and xs[a] * want > 0.1 then
+            local lo, hi = math.min(zs[a], zs[b], zs[c]), math.max(zs[a], zs[b], zs[c])
+            for _, g in ipairs(aims) do if lo <= g.z and hi >= g.z then
+              local d = (ys[b] - ys[c]) * (zs[a] - zs[c]) + (zs[c] - zs[b]) * (ys[a] - ys[c])
+              if math.abs(d) > 1e-9 then
+                for _, h in ipairs(g.hits) do -- promień z boku auta
+                  local i = ((ys[b] - ys[c]) * (g.z - zs[c]) + (zs[c] - zs[b]) * (h.y - ys[c])) / d
+                  local j = ((ys[c] - ys[a]) * (g.z - zs[c]) + (zs[a] - zs[c]) * (h.y - ys[c])) / d
+                  if i >= 0 and j >= 0 and i + j <= 1 then
+                    local q = i * xs[a] + j * xs[b] + (1 - i - j) * xs[c]
+                    if q * want > 0.1 and (not h.x or q * want > h.x * want) then
+                      local n = G.cross(vec3(xs[b] - xs[a], ys[b] - ys[a], zs[b] - zs[a]), vec3(xs[c] - xs[a], ys[c] - ys[a], zs[c] - zs[a])):normalize()
+                      h.x, h.n = q, n.x * want < 0 and n * -1 or n
+                    end
+                  end
+                end
+              end
+            end end
+          end
+        end
+        if k > 0 and k < 240000 then
+          for _, s in ipairs(L.islands(xs, ys, zs, verts:size(), some, k)) do
+            local high, long = s.y1 - s.y0, s.z1 - s.z0
+            if #s.tris >= 24 and math.abs(s.x0 + s.x1) > 0.7 and high < 0.26 and long < 0.26 and long > 0.05 and s.x1 - s.x0 < 0.2 and (s.y0 + s.y1) / 2 > (open and 0.4 or 0.6) then
+              local q = L.roundSpot(xs, ys, zs, s)
+              if q then spots[#spots + 1] = q end
+            end
+          end
+        end
+      end
+      coroutine.yield()
+    end
+  end
+  for _, q in ipairs(spots) do -- największy po właściwej stronie; gdy tam nie ma, bierzemy drugą
+    q.score = q.r + (q.p.x * want > 0 and 1 or 0)
+    if not f.best or q.score > f.best.score + 0.002 then f.best = q end
+  end
+  if f.best then f.best.real = true
+  else
+    for _, g in ipairs(aims) do
+      for _, h in ipairs(g.hits) do if h.x and math.abs(h.x) < math.abs(w.x) * (open and 0.2 or 0.85) then h.x = nil end end -- wnętrze albo klapa, nie bok auta
+      local h = L.flatSpot(g.hits)
+      if h then f.best = { p = vec3(h.x, h.y, g.z), n = h.n }; break end
+    end
+  end
+  local b = f.best
+  if b then b.h = b.p.y - (w.y - radius) end -- wysokość nad ziemią
+  log(b and string.format('fuel filler: %s at %.2f %.2f %.2f', b.real and 'model' or 'body', b.p.x, b.p.y, b.p.z) or 'fuel filler: not found')
 end
 
 local model -- panele auta przeliczone raz, na czas szukania części
@@ -2919,23 +3099,78 @@ local function makeJack(i)
   return j
 end
 
--- Kanister przy wlewie paliwa
+-- Kanister wyścigowy: zawór, kolanko, stożek i walec z uchwytami. Układ: z = oś wlewu na zewnątrz, y = do góry
+F.CAN = { up = 0.3, tall = 0.44, wide = 0.115 }
+function F.canDir(n, h) -- kierunek kanistra w układzie wlewu: jak najbardziej pionowo, ale uchwyty najwyżej na wysokości barków
+  local c, up = math.max(0.3, math.min(0.85, 0.8 - n.y * 0.45)), math.sqrt(math.max(0, 1 - n.y * n.y))
+  while c > -0.3 and (h or 0.8) + 0.13 * n.y + 0.485 * (c * up + math.sqrt(1 - c * c) * n.y) > 1.38 do c = c - 0.03 end
+  return vec3(0, c, math.sqrt(1 - c * c))
+end
+function F.canParts(n, h) -- kawałki { wierzchołki, indeksy, kolor }
+  local d, knee = F.canDir(n, h), vec3(0, 0, 0.13)
+  local red, steel, dark = rgbm(0.62, 0.03, 0.02, 1), rgbm(0.6, 0.62, 0.65, 1), rgbm(0.035, 0.035, 0.04, 1)
+  local r, up, tall, list = F.CAN.wide, F.CAN.up, F.CAN.tall, {}
+  local base = knee
+  local function put(a, dir, profile, color, sides) local v, i = L.lathe(a, dir, profile, sides); list[#list + 1] = { v, i, color } end
+  local z = vec3(0, 0, 1)
+  put(vec3(), z, { { -0.02, 0 }, { -0.02, 0.034 }, { 0.03, 0.034 }, { 0.03, 0.046 }, { 0.055, 0.046 }, { 0.055, 0.03 }, { 0.12, 0.03 } }, steel)
+  put(knee - z * 0.02, z, { { 0, 0.032 }, { 0.022, 0.032 }, { 0.04, 0.02 }, { 0.045, 0 } }, dark)
+  put(base, d, { { -0.03, 0 }, { -0.03, 0.03 }, { 0.1, 0.03 }, { 0.1, 0.038 }, { 0.12, 0.038 } }, dark)
+  put(base, d, { { 0.12, 0.034 }, { 0.17, 0.045 }, { up - 0.05, r - 0.012 }, { up, r } }, steel)
+  put(base, d, { { up, r }, { up + tall, r } }, red, 28)
+  for _, k in ipairs({ 0.02, tall / 2, tall - 0.02 }) do put(base, d, { { up + k - 0.012, r }, { up + k - 0.012, r + 0.005 }, { up + k + 0.012, r + 0.005 }, { up + k + 0.012, r } }, steel, 28) end
+  put(base, d, { { up + tall, r }, { up + tall + 0.022, r - 0.02 }, { up + tall + 0.022, 0.03 }, { up + tall + 0.045, 0.03 }, { up + tall + 0.045, 0 } }, steel, 28)
+  -- uchwyty z boków walca
+  local paths = {}
+  for _, s in ipairs({ -1, 1 }) do
+    local x = vec3(s, 0, 0)
+    local lo, hi = base + d * (up + 0.1), base + d * (up + 0.27)
+    paths[#paths + 1] = { lo + x * (r - 0.01), lo + x * (r + 0.055), hi + x * (r + 0.055), hi + x * (r - 0.01) }
+  end
+  local v, i = L.tubes(paths, 0.0115)
+  list[#list + 1] = { v, i, dark }
+  local grip = base + d * (up + 0.185)
+  return list, { grip + vec3(r + 0.055, 0, 0), grip - vec3(r + 0.055, 0, 0) }, d
+end
+function F.canFrame(f) -- układ wlewu w układzie auta: wiersze x, y, z, środek
+  local n = f.n
+  local y = (vec3(0, 1, 0) - n * n.y):normalize()
+  return G.rows(G.cross(y, n), y, n, f.p)
+end
+
 local function makeCan()
-  dropLoose('can')
+  if loose.can then return end
   local ok, err = pcall(function()
-    local p = R.targets[1].p
-    local s = p.x > 0 and 1 or -1
-    local w = { nodes = {}, t = 1, dir = 0 }
+    local f = F.filler(true)
+    local s = f.p.x > 0 and 1 or -1
+    local frame, fwd = F.canFrame(f), carDir(0, 0, 1)
+    local parts, hold, d = F.canParts(f.n, f.h)
+    local axis = G.dir(frame, d)
+    axis = carDir(axis.x, axis.y, axis.z) -- od wlewu do dna kanistra
+    local rest = world(f.p + vec3(s * 0.62, 0, -0.95))
+    rest.y = groundY() + F.CAN.up + F.CAN.tall + 0.17
+    local turn = G.cross(axis, vec3(0, -1, 0)):normalize()
+    local w = { nodes = {}, t = 1, dir = 0, hub = world(f.p), out = carDir(f.n.x, f.n.y, f.n.z), pull = 0.22, rest = rest, axis = turn, angle = math.acos(math.max(-1, math.min(1, -axis.y))) }
+    if mat4x4.rotation(w.angle, turn):transformVector(axis).y > -0.9 then w.angle = -w.angle end -- stoi na ziemi zaworem do góry
+    w.hold = { world(G.point(frame, hold[1])), world(G.point(frame, hold[2])) }
     loose.can = w
     local material = getPart(2).main[1]
-    local v, n = L.boxes({ { p + vec3(s * 0.32, 0.12, 0), vec3(0.09, 0.19, 0.15) }, { p + vec3(s * 0.32, 0.36, 0), vec3(0.015, 0.015, 0.09) },
-      { p + vec3(s * 0.32, 0.33, 0.08), vec3(0.012, 0.03, 0.012) }, { p + vec3(s * 0.32, 0.33, -0.08), vec3(0.012, 0.03, 0.012) } })
-    addShape(w, 'can', material, v, n, rgbm(0.6, 0.04, 0.02, 1))
-    v, n = L.tubes({ { p + vec3(s * 0.23, 0.24, 0), p + vec3(s * 0.1, 0.16, 0), p + vec3(-s * 0.02, 0, 0) } }, 0.018)
-    addShape(w, 'can', material, v, n, rgbm(0.04, 0.04, 0.04, 1))
-    for _, q in ipairs(w.nodes) do q.node:getTransformationRaw():set(q.base) end
+    for _, x in ipairs(parts) do
+      for _, q in ipairs(x[1]) do q.p, q.n = G.point(frame, q.p), G.dir(frame, q.n) end
+      addShape(w, 'can', material, x[1], x[2], x[3])
+    end
+    moveLoose(w)
+    if not f.real then -- model bez wlewu: dokładamy gniazdo na karoserii
+      dropLoose('filler')
+      local e = { nodes = {}, t = 0, dir = 0 }
+      loose.filler = e
+      local v, i = L.lathe(f.p, f.n, { { -0.01, 0.07 }, { 0.006, 0.066 }, { 0.006, 0.042 }, { -0.004, 0.04 } }, 24)
+      addShape(e, 'filler', material, v, i, rgbm(0.6, 0.62, 0.65, 1))
+      v, i = L.lathe(f.p, f.n, { { 0.002, 0.042 }, { 0.002, 0 } }, 24)
+      addShape(e, 'filler', material, v, i, rgbm(0.02, 0.02, 0.02, 1))
+    end
   end)
-  if not ok then log('can failed: ' .. tostring(err)); dropLoose('can') end
+  if not ok then log('can failed: ' .. tostring(err)); dropLoose('can'); dropLoose('filler') end
 end
 
 local function jackRise(j) return j and world(j.point).y - j.y0 or 0 end
@@ -3747,9 +3982,7 @@ function F.point(st, now2)
   elseif st.at == 'wing' then return vec3((turn % 2 == 0 and -0.3 or 0.3) * d.x, c.y + d.y * 0.3, c.z - d.z / 2 + 0.2)
   elseif st.at == 'glass' then return vec3((turn % 2 == 0 and 0.35 or 0.25) * d.x, c.y + d.y * 0.25, c.z + 0.12 * d.z)
   elseif st.at == 'fuel' then
-    local _, left = wheelLocal(0)
-    local p = wheelLocal(2)
-    return vec3((tostring(cfg.FUEL_SIDE):upper() == 'L' and left or -left) * (math.abs(p.x) + 0.1), p.y + 0.45, p.z + 0.05)
+    return F.filler().p
   end
   local back = cw.enginePosition == 2 or cw.enginePosition == 3
   return vec3(0, c.y + d.y * 0.2, c.z + (back and -0.3 or 0.3) * d.z)
@@ -3853,8 +4086,16 @@ function F.plan(st, t, act, prog, jk, own)
     else grab(t + vec3(s * 0.02, 0.03, r), t + vec3(s * 0.14, 0.02, r + 0.16)) end
   elseif st.at == 'fuel' then
     local s = t.x > 0 and 1 or -1
-    j.x, j.z, j.kneel = t.x + s * 0.78, t.z - 0.25, 0
-    if id == 'fuel' then grab(t + vec3(s * 0.34, 0.37, 0.07), t + vec3(s * 0.34, 0.37, -0.07)) else grab(t + vec3(s * 0.05, 0, 0.02), t + vec3(s * 0.06, -0.12, -0.2)) end
+    j.x, j.z, j.kneel = s * math.max(math.abs(t.x) + 0.55, d.x / 2 + 0.28), t.z - 0.42, 0
+    if id == 'fuel' then
+      local f = F.filler()
+      local m = F.canFrame(f)
+      local _, d = F.canParts(f.n, f.h)
+      if not own then j.can, m.h = m, f.h end -- u innych kanister jest narzędziem mechanika
+      local a, b = G.point(m, d[1]), G.point(m, d[2])
+      j.left, j.right = world(a), world(b)
+      j.look = (a + b) * 0.5
+    else grab(t + vec3(s * 0.05, 0.02, 0.03), t + vec3(s * 0.05, -0.05, -0.08)) end
   else
     j.x, j.z, j.kneel = 0.25, c.z + (t.z > c.z and 1 or -1) * (d.z / 2 + 0.28), 0
     j.z = t.z + (t.z > c.z and 1 or -1) * math.min(0.95, math.abs(j.z - t.z))
@@ -3862,7 +4103,7 @@ function F.plan(st, t, act, prog, jk, own)
     grab(t + vec3(-0.18 + r, 0.04, 0.1), t + vec3(0.22, 0.04, 0.1 - r))
   end
   -- część w drodze albo leżąca obok: dłonie trzymają ją tam, gdzie teraz jest
-  local w = own and loose[key]
+  local w = own and (st.at == 'fuel' and loose.can or loose[key])
   if own and not (w and w.hold and w.dir ~= 0 and w.t > 0 and w.t < 1) and st.at == 'wheel' then
     for _, k in ipairs({ st.idx, 'armOld' .. st.idx, 'armNew' .. st.idx, 'rod' .. st.idx .. 'Old', 'rod' .. st.idx .. 'New', 'disc' .. st.idx .. 'Old', 'disc' .. st.idx .. 'New' }) do local x = loose[k]; if x and x.hold and x.dir ~= 0 and x.t > 0 and x.t < 1 then w = x end end
   end
@@ -3874,8 +4115,13 @@ function F.plan(st, t, act, prog, jk, own)
     j.look = q
     if st.at == 'zone' then j.x, j.z = q.x, q.z + (st.idx == 0 and 1 or -1) * 0.5
     elseif st.at == 'wing' then j.x, j.z = q.x, math.min(q.z - 0.45, c.z - d.z / 2 - 0.3)
+    elseif st.at == 'fuel' then j.x, j.z = nil, nil
     elseif st.at == 'glass' then j.x, j.z = math.max(d.x / 2 + 0.3, q.x + 0.4), q.z + 0.1 end
     j.kneel = q.y > 0.75 and 0 or 1
+    if st.at == 'fuel' then
+      local s = t.x > 0 and 1 or -1
+      j.x, j.z, j.kneel = s * math.max(math.abs(t.x) + 0.55, d.x / 2 + 0.28), t.z - 0.42, math.max(0, math.min(0.6, (0.95 - q.y) * 1.6))
+    end
   end
   if not j.lie then j.wall = F.wall(st) end
   return j
@@ -4028,8 +4274,18 @@ function F.update(f, j, dt, hideBody)
       m = G.rows(G.cross(y, n), y, n, h + y * (-(f.tools[tool] and f.tools[tool].len or 0.36) * 0.84) - n * 0.075)
     end
   end
+  local canAt
+  if j.can and not far then
+    if not f.tools.can then
+      local w = { nodes = {}, len = 0 }
+      f.tools.can = w
+      pcall(function() for _, x in ipairs((F.canParts(vec3(j.can[7], j.can[8], j.can[9]), j.can.h))) do addShape(w, 'canOf', F.material, x[1], x[2], x[3]) end end)
+    end
+    local o = world(vec3(j.can[10], j.can[11], j.can[12]))
+    canAt = G.rows(carDir(j.can[1], j.can[2], j.can[3]), carDir(j.can[4], j.can[5], j.can[6]), carDir(j.can[7], j.can[8], j.can[9]), o)
+  end
   for id, w in pairs(f.tools) do
-    local x = id == 'ext' and ext or id == tool and m or F.speck(at + up * 0.4)
+    local x = id == 'ext' and ext or id == tool and m or id == 'can' and canAt or F.speck(at + up * 0.4)
     for _, q in ipairs(w.nodes) do F.set(f, q.node, x) end
   end
   if not f.rig then return end
@@ -4310,7 +4566,9 @@ function enterStep(i)
   if R.step.id == 'jackUp' and J.up then R.targets[1].count, R.targets[1].prog = cfg.JACK_PUMPS, cfg.JACK_PUMPS / cfg.JACK_PUMPS_HIGH end -- wisi nisko, dopompowujemy
   if R.step.id == 'toe' then Q.toeStart(R.step) end
   R.sel, R.needRelease, R.started = 1, true, false
-  if R.step.id == 'fuel' then makeCan(); R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
+  if R.step.at == 'fuel' then makeCan() end
+  if loose.can and not R.remote then loose.can.dir = R.step.id == 'fuel' and -1 or loose.can.t < 1 and 1 or 0 end -- do wlewu tylko na czas lania
+  if R.step.id == 'fuel' then R.fuelFrom, R.added, R.fuelSent = my.fuel, 0, 0 end
   if R.step.id == 'ballOff' then makeArms(R.step.idx) end
 end
 
@@ -4472,7 +4730,7 @@ local function showStep(st)
   elseif id == 'wingIn' then putPartOn('wing')
   elseif id == 'glassOut' then takePartOff('glass')
   elseif id == 'glassIn' then putPartOn('glass')
-  elseif id == 'capOn' then dropLoose('can')
+  elseif id == 'capOn' then dropLoose('can'); dropLoose('filler')
   elseif id == 'hoodUp' then takePartOff('hood')
   elseif id == 'hoodDown' then dropLoose('engineBlock'); putPartOn('hood')
   elseif id == 'standIn' then F.stand(st)
@@ -4862,6 +5120,7 @@ local function updateRepair(dt, hold) -- hold: otwarta lista prac, więc ręce k
       if t.prog >= 1 then R.started = false; completeTarget(t) end
     else R.targets[1].prog, R.targets[2].prog, R.targets[3].prog = 0, 0, 0 end
   elseif kind == 'fuel' then
+    if loose.can and loose.can.t > 0 then act = false end -- kanister jest jeszcze w drodze
     R.started = act
     if act then
       R.added = math.min(R.step.litres, R.added + cfg.FUEL_LPS * dt * boost)
@@ -5240,6 +5499,7 @@ local function startMenu()
 end
 
 local function updateMenu(dt)
+  F.filler() -- zanim zacznie się tankowanie, wlew jest już znaleziony
   if not M.lane then
     physics.lockUserControlsFor(0.5)
     physics.forceUserBrakesFor(0.5, 1)

@@ -424,7 +424,7 @@ key(1, 0.7); check('można wrócić do listy', shown('Co robisz')); press('bk');
 boot(); park(); open(); check('wszystkie koła', toRow('Wszystkie koła')); press('r'); for _ = 1, 20 do press('u'); if shown('1/') then break end end; check('cztery prace', shown('prace: 4')); press('sp'); robot(function(v) E.keys.sp = v end); run(2); check('cztery nowe opony', calls('compound') == 4 and calls('setTyresVirtualKM') == 4)
 -- tankowanie
 boot(); park(); open(); check('paliwo', toRow('Paliwo (jest 33 L)')); press('sp'); press('sp'); press('l'); check('litry', MARK():find('+9 L', 1, true) ~= nil); for _ = 1, 20 do press('u'); if shown('1/') then break end end
-press('sp'); check('wlew', shown('Otwórz wlew paliwa')); key(1, 0.05); check('kanister', shown('Tankuj') and find('can') ~= nil); E.keys.sp = true; run(1); check('leje się', shown('/ 9 L') and E.car.fuel > 34 and E.car.fuel < 37); E.keys.sp = nil; run(0.5); local f0 = E.car.fuel; run(1); check('puszczenie zatrzymuje', E.car.fuel == f0)
+press('sp'); check('wlew', shown('Otwórz wlew paliwa')); key(1, 0.05); check('kanister', shown('Tankuj') and find('can') ~= nil); E.keys.sp = true; run(0.5); check('kanister jeszcze w drodze', E.car.fuel == 33); run(1.4); check('leje się', shown('/ 9 L') and E.car.fuel > 34 and E.car.fuel < 37); E.keys.sp = nil; run(0.5); local f0 = E.car.fuel; run(1); check('puszczenie zatrzymuje', E.car.fuel == f0)
 E.keys.sp = true; run(3); E.keys.sp = nil; run(0.1); check('zatankowane', math.abs(E.car.fuel - 42) < 0.01 and shown('Zamknij wlew')); key(1, 0.05); run(0.1); check('kanister znika', not find('can') and calls('reset') == 0)
 boot(); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('mechanicy nie tankują', E.car.fuel == 33); E.release(); check('menu gry oddane', E.quick == false)
 boot({ cfg = { MANUAL_PIT = 0 } }); run(1); E.car.isRefueling = 'true'; E.car.fuel = 40; run(0.1); check('wyłączone: mechanicy tankują', E.car.fuel == 40)
@@ -1021,6 +1021,17 @@ do -- kierowca, który ciągle zmienia zdanie: naprawa zawsze się kończy, auto
     for name, v in pairs(E.vis) do if v == false then hid = hid .. ' ' .. name end end; for _, c in ipairs(E.copies) do if not c.dead then hang = hang + 1 end end
     check('ciągłe zmiany ' .. try .. ': zmian ' .. edits .. ', koniec ' .. tostring(ended) .. ', lift ' .. string.format('%.3f', E.lift) .. ', schowane' .. hid .. ', luzem ' .. hang .. ' | ' .. table.concat(E.text, '|'):sub(1, 120), ended and edits > 0 and E.lift < 0.01 and hid == '' and hang == 0)
   end
+end
+do -- wlew paliwa odczytany z modelu
+  local function disc(cx, cy, cz, n, rad, sides, part)
+    local u = vec3(-n.z, 0, n.x):normalize(); local w = L.G.cross(n, u); local xs, ys, zs, ir = { [0] = cx }, { [0] = cy }, { [0] = cz }, {}
+    for i = 1, sides do local a = i / sides * 2 * math.pi * (part or 1); local p = vec3(cx, cy, cz) + u * (rad * math.cos(a)) + w * (rad * math.sin(a)); xs[i], ys[i], zs[i] = p.x, p.y, p.z end
+    local k = 0; for i = 1, part and sides - 1 or sides do ir[k], ir[k + 1], ir[k + 2] = 0, i, i % sides + 1; k = k + 3 end
+    return L.roundSpot(xs, ys, zs, L.islands(xs, ys, zs, sides + 1, ir, k)[1])
+  end
+  local n = vec3(-0.9, 0.43, -0.09):normalize(); local q = disc(-0.68, 0.95, -0.96, n, 0.077, 24)
+  check('wlew: środek, promień, kierunek', q and math.abs(q.p.x + 0.68) < 0.004 and math.abs(q.p.y - 0.95) < 0.004 and math.abs(q.r - 0.077) < 0.002 and q.n:dot(n) > 0.999)
+  check('wlew: pół koła to nie wlew', disc(-0.68, 0.95, -0.96, n, 0.077, 24, 0.5) == nil); check('wlew: za duże koło', disc(-0.68, 0.95, -0.96, n, 0.2, 24) == nil); check('wlew: poziome kółko', disc(-0.68, 0.95, -0.96, vec3(0.05, 1, 0):normalize(), 0.07, 24) == nil)
 end
 do -- z daleka lekki model mechanika, z bliska pełny
   local function crew() for _, c in ipairs(E.crew) do if c.refs and not c.dead then return c end end end
