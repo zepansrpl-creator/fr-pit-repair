@@ -1,4 +1,4 @@
-# FR Pit Repair 0.15.3 (wersja testowa)
+# FR Pit Repair 0.16.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -26,6 +26,10 @@ TEST_MODE = 1
 ## Lista prac
 
 W swoim boksie przytrzymaj „Pracę”, a otworzy się lista. Działa także w sprawnym aucie (opony, paliwo). Uszkodzenia są od razu zaznaczone do naprawy, więc drugie naciśnięcie zaczyna pracę. Każdą pozycję można zmienić na „zostaw”, wtedy uszkodzenie zostaje w aucie.
+
+Listę można ułożyć już w alei serwisowej, w czasie jazdy: `T`, na padzie krzyżak w dół, na kierownicy „Akcja”, w VR spust. Po zatrzymaniu w boksie lista otwiera się sama i wystarczy ją zatwierdzić. Kto kieruje klawiaturą, zmienia wiersze myszą, a na padzie działa wtedy tylko krzyżak.
+
+W trakcie pracy można zmienić zdanie: krótkie naciśnięcie `Backspace` (pad `B`, kierownica „Przerwij”, VR gałka w dół) otwiera listę z tym, co zostało. Skończone prace zostają. Rozkręconą część, z której rezygnujesz, składasz z powrotem, a maska zostaje otwarta, jeśli pod nią dochodzi coś nowego. Pracy, którą robi kolega, nie można odznaczyć.
 
 - **Koła**: stare, nowe z wybraną mieszanką albo samo dokręcenie luźnego; każde osobno lub wszystkie naraz.
 - **Wahacze, zderzaki, boki, spojler, przednia szyba, silnik**: wymień albo zostaw.
@@ -70,8 +74,8 @@ Poziom wybiera administrator w `DIFFICULTY`, więc na całym serwerze jest taki 
 | `wydech` | wszystko | bardzo głośno, trochę mniej mocy | od spodu, w bolidzie z góry |
 | `wyciek` | wszystko | spada ciśnienie oleju, za autem zostają śliskie plamy | od spodu, potem dolewka |
 | `zaciecie` | wszystko | skrzynia zgrzyta, a po kilku zmianach zostaje na biegu, na którym jedziesz | od spodu |
-| `bieg` | wszystko | jeden bieg czasem, a potem nigdy nie wchodzi; w sekwencyjnej skrypt go przeskakuje, z drążkiem H zostaje luz | od spodu |
-| `wyskakuje` | wszystko | jeden bieg wypada na luz pod gazem, coraz częściej | od spodu |
+| `bieg` | wszystko | jeden bieg czasem, a potem nigdy nie wchodzi; w sekwencyjnej auto na nim nie ciągnie i trzeba go ominąć, z drążkiem H zostaje luz | od spodu |
+| `wyskakuje` | wszystko | jeden bieg wyskakuje pod gazem, coraz częściej (w sekwencyjnej na chwilę ginie napęd) | od spodu |
 | `skrzynia` | wszystko | włącza trzy powyższe | od spodu |
 | `hamulec` | wszystko | ściąga i słabiej hamuje | przy zdjętym kole |
 | `lozysko` | wszystko | huczy koło, mniej przyczepności | przy zdjętym kole |
@@ -111,7 +115,7 @@ Panel z instrukcją, listę prac i wskaźniki przeciągasz myszą, gdy auto stoi
 
 ## Mechanik i śruby
 
-Mechanik to własny model (`crew_v1.zip`, pobierany raz przez każdego gracza), który skrypt ustawia przy aktualnej śrubie. Widać go też przy autach innych graczy. Kierowca może go wyłączyć w panelu „FR Pit Repair: sterowanie”. W VR widać tylko narzędzie, bo mechanikiem jest sam kierowca.
+Mechanik to własny model (`crew_v2.zip`, pobierany raz przez każdego gracza), który skrypt ustawia przy aktualnej śrubie. Widać go też przy autach innych graczy. Kierowca może go wyłączyć w panelu „FR Pit Repair: sterowanie”. W VR widać tylko narzędzie, bo mechanikiem jest sam kierowca.
 
 Skrypt sam odczytuje z modelu, ile śrub ma koło. Gdy się pomyli, wpisz auto w `NUTS_CARS`.
 
@@ -154,6 +158,7 @@ Tabela jest w nowym czacie CSP: ikona żarówki, **FR Pit Repair: najszybsze nap
 | Praca | spacja | A | przycisk „Akcja” | lewy przycisk na śrubie | spust |
 | Inna śruba | strzałki | krzyżak | „Poprzednia” / „Następna” | najedź kursorem | spójrz albo dotknij dłonią |
 | Taśma | T | X | wybierz niebieski punkt | niebieski punkt | niebieski punkt |
+| Zmiana listy w trakcie pracy (naciśnij) | Backspace | B | „Przerwij” | Backspace | gałka w dół |
 | Przerwanie (przytrzymaj) | Backspace | B | „Przerwij” | Backspace | Backspace |
 
 Przyciski kierownicy przypisuje się w grze: nowy czat CSP, ikona żarówki, **FR Pit Repair: sterowanie**. W VR można używać także klawiatury, pada i kierownicy.
@@ -207,8 +212,9 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `WING_PART` | lista nazw | nazwy spojlera w modelu auta |
 | `WING_MIN` | `40` | od jakiego uszkodzenia tyłu do wymiany jest też spojler |
 | `GLASS_MIN` | `40` | od jakiego uszkodzenia przodu pęka szyba, gdy gra nie podaje jej stanu |
+| `LANE_LIST` | `1` | `1` = listę prac można ułożyć już w alei serwisowej |
 | `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują i nie zmieniają opon; to, co kierowca zaznaczy w oknie pit stopu gry (opony, paliwo), samo zaznacza się na liście prac |
-| `MECHANIC_URL` | adres `crew_v1.zip` | skąd gra pobiera model mechanika |
+| `MECHANIC_URL` | adres `crew_v2.zip` | skąd gra pobiera model mechanika |
 | `FUEL_LPS` | `3` | litry na sekundę przy tankowaniu |
 | `FUEL_SIDE` | `R` | strona wlewu: `L` albo `R` |
 | `EFFECTS` | `1` | `1` = nienaprawione uszkodzenia przeszkadzają w jeździe |
@@ -226,7 +232,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.15.3 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.16.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -269,7 +275,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Znane ograniczenia
 
-- Przerywanie silnika (np. cewka, świece) i awarie skrzyni używają funkcji gry, które unieważniają bieżące okrążenie.
+- Awarie silnika i skrzyni używają tylko funkcji, które według opisu CSP nie unieważniają okrążenia. W grze trzeba to jeszcze potwierdzić, tak samo jak siłę przerywania (w logu jest wpis `power cut`).
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
 - Inni widzą zdjęte koła, zderzaki, spojler, szybę i maskę, ale tylko z bliska i gdy sami stoją albo są w alei serwisowej (wycinanie części z modelu na chwilę zatrzymuje obraz). Drobnych części z silnika nie widzą.
@@ -281,6 +287,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.16.0**: listę prac można zmienić w trakcie naprawy i ułożyć już w alei serwisowej; awarie silnika i skrzyni nie używają już funkcji, które unieważniają okrążenie; z daleka mechanik ma lekki model (ok. 6 tys. trójkątów zamiast 60 tys.).
 - **0.15.3**: mechanik jest przy aucie od pierwszej chwili (wcześniej startował z początku układu toru i biegł do boksu); kółko myszy przewija listę prac.
 - **0.15.1**: mechanik jest widoczny od początku naprawy; głowa i tułów nie wchodzą w nadwozie, a do głęboko schowanych śrub mechanik używa przedłużki.
 - **0.15.0**: nowy mechanik (własny model z logo FR Mods, pobierany raz, ok. 3,6 MB); opony i paliwo zaznaczone w oknie pit stopu gry przechodzą na listę prac, a gra nie zakłada opon za kierowcę.

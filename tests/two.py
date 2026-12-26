@@ -97,6 +97,22 @@ for jack in (False, True):
     if jack: check('auto opuszczone', A.lift < 0.005)
     run(P, 1); check('nie pyta dalej o auto Macieja', not b.has('Maciej:'))
 
+# 1b. właściciel zmienia listę, gdy kolega pracuje: jego praca zostaje, reszta według nowego wyboru
+P = world(2, {0: '{jack=true}', 1: '{jack=true}'}); a, b = P; start(P); run(P, .5); pick(P, b, ''); press(P, b, 'sp'); run(P, 1); sa, sb = {}, {}
+run(P, 6, lambda: a.has('Odkręć sworzeń'), each=lambda: (robot(a, sa), robot(b, sb))); a.key('sp', False); press(P, a, 'bk'); check('lista przy koledze', a.has('Zmień listę prac'))
+lock = False
+for _ in range(14):
+    lock = lock or a.has('robi Jan')
+    if a.has('Nadwozie: przód') and not lock: pass
+    press(P, a, 'd')
+check('praca kolegi zablokowana', lock); was = b.text()[:40]; robot(b, sb); run(P, 1, each=lambda: robot(b, sb)); check('kolega pracuje dalej przy otwartej liście', b.text()[:40] != was or b.has('prawy tył'))
+for _ in range(14):
+    if a.r.eval("(function() for i,x in ipairs(E.text) do if x:find('^<  ') then return E.text[i-1] end end return '' end)()") == 'Nadwozie: przód': break
+    press(P, a, 'u')
+press(P, a, 'r'); press(P, a, 't'); run(P, .3); check('kolega ma dalej swoją pracę: ' + b.text()[:60], b.has('prawy tył') or b.has('prawa strona') or b.has('Gotowe'))
+check('koniec po zmianie: ' + a.text()[:80], run(P, 90, lambda: a.has('Naprawa skończona'), each=lambda: (robot(a, sa), robot(b, sb)))); a.key('sp', False); b.key('sp', False); run(P, 3); A = a.r.globals().E
+check('zderzak został, koło kolegi założone', A.car.damage[0] == 60 and any(x[1] == 'compound' and x[3] == 3 for x in A.calls.values()) and A.lift < .005 and A.car.suspensionDamage[0] == 0)
+
 # 2. kolega byle jak dokręca: luźne koło mam ja
 P = world(2); a, b = P; start(P); run(P, .5); pick(P, b, ''); press(P, b, 'sp'); run(P, 1)
 sa, sb = {}, {'h': 0}

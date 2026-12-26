@@ -30,10 +30,14 @@ def skinned(n,x,mt):
     for k in RIG: d+=st(PF+'RIG_'+k)+f16(M4(np.eye(3),-A[k]))
     return d+struct.pack('<I',len(P))+np.c_[P,x['N'],x['T'],x['Tg'],w,b].astype('<f4').tobytes()+struct.pack('<I',x['I'].size)+x['I'].astype('<u2').tobytes()+struct.pack('<II2f',mt,0,0,0)
 WM={k:M4(ROT[k],REST[k]) for k in RIG}
+import meshoptimizer as mo
+def far(x,I,share): # ten sam wygląd z daleka: mniej trójkątów, te same wierzchołki, tekstury i wagi
+    P=np.ascontiguousarray(x['P'],'f4');i=np.ascontiguousarray(I.ravel(),'u4');d=np.zeros_like(i);n=mo.simplify(d,i,P,target_index_count=int(len(i)*share)//3*3,target_error=.03)
+    y,J=compact(x,d[:n].reshape(-1,3));y['I']=J;return y
 def bone(k):
     ch=[bone(c) for c in RIG if PAR[c]==k]
     if k=='Head':
-        H=m['HELM'];v=m['vis'];ch.append(node(PF+'Helmet',np.eye(4),[rigid(PF+'Helmet_shell',H,H['I'][~v],A['Head'],2),rigid(PF+'Helmet_visor',H,H['I'][v],A['Head'],3)]))
+        H=m['HELM'];v=m['vis'];ch.append(node(PF+'Helmet',np.eye(4),[rigid(PF+'Helmet_shell',H,H['I'][~v],A['Head'],2),rigid(PF+'Helmet_visor',H,H['I'][v],A['Head'],3)]+[rigid(PF+n+'_far',y,y['I'],A['Head'],t) for n,y,t in(('Helmet_shell',far(H,H['I'][~v],.1),2),('Helmet_visor',far(H,H['I'][v],.1),3))]))
     return node(PF+'RIG_'+k,WM[k]@(np.linalg.inv(WM[PAR[k]]) if PAR[k] else np.eye(4)),ch)
 def merge(L):
     o=0;r={k:[] for k in('P','N','T','Tg','W','I')}
@@ -42,9 +46,11 @@ def merge(L):
         o+=len(x['P'])
     return {k:np.vstack(v) for k,v in r.items()}
 G=m['GUN'];gear=merge([m['GLOVE'],m['BOOT'],m['HOOD']])
-root=node('FRPR:Crew',np.eye(4),[bone('Center'),node(PF+'AIRGUN',M4(np.eye(3),[.26,.7,-.05]),[rigid(PF+'Gun',G,G['I'],np.zeros(3),4)]),skinned(PF+'Suit',m['SUIT'],0),skinned(PF+'Gear',gear,1)])
+fg=far(G,G['I'],.4);fs=far(m['SUIT'],m['SUIT']['I'],.09);fr_=far(gear,gear['I'],.09)
+print('trójkąty z daleka:',[len(q['I']) for q in(fg,fs,fr_)])
+root=node('FRPR:Crew',np.eye(4),[bone('Center'),node(PF+'AIRGUN',M4(np.eye(3),[.26,.7,-.05]),[rigid(PF+'Gun',G,G['I'],np.zeros(3),4),rigid(PF+'Gun_far',fg,fg['I'],np.zeros(3),4)]),skinned(PF+'Suit',m['SUIT'],0),skinned(PF+'Gear',gear,1),skinned(PF+'Suit_far',fs,0),skinned(PF+'Gear_far',fr_,1)])
 d=b'sc6969'+struct.pack('<i',5)+struct.pack('<i',len(tex))+b''.join(struct.pack('<i',1)+st(n)+struct.pack('<I',len(x))+x for n,x in tex)+struct.pack('<i',len(mats))+b''.join(mats)+root
 open('out/frpr_crew.kn5','wb').write(d)
-with zipfile.ZipFile('out/crew_v1.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
+with zipfile.ZipFile('out/crew_v2.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     i=zipfile.ZipInfo('frpr_crew.kn5',(2026,12,25,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;z.writestr(i,d)
-print(len(d),os.path.getsize('out/crew_v1.zip'),[len(x) for _,x in tex])
+print(len(d),os.path.getsize('out/crew_v2.zip'),[len(x) for _,x in tex])

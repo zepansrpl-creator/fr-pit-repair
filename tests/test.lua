@@ -156,6 +156,7 @@ local function boot(opt)
         for k, b in ipairs(SKEL) do refs[k] = { b = b, raw = mat4x4(unpack(b[3])) }; local r = refs[k]; r.raw.row1, r.raw.row2, r.raw.row3, r.raw.row4 = unpack(b.rows)
           function r:name() return b[1] end; function r:getTransformationRaw() return r.raw end
           function r:getChildren() local c = {}; for q, x in ipairs(SKEL) do if x[2] == k then c[#c + 1] = refs[q] end end; return { size = function() return #c end, at = function(_, i) return c[i] end } end end
+        n.vis = {}; refs[1].findMeshes = function(_, x) return { size = function() return opt.oldcrew and x:find('_far') and 0 or 1 end, setVisible = function(_, v) n.vis[x] = v end } end
         n.refs = refs; f(nil, refs[1]) end
       function n:getTransformationRaw() return n.m end; function n:dispose() n.dead = true end
       function n:createMesh(_, _, v, i) n.v, n.i = v, i; local c = {}
@@ -777,7 +778,7 @@ local function fix(o)
   return ended, seen, toeSeen
 end
 local early
-local function broken() run(1); early = calls('setCarRestrictor'); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 150, 42; E.calls = {}; run(40); return { cut = calls('forceUserThrottleFor'), weak = calls('setCarRestrictor'), steer = calls('offsetUserSteering'), grip = calls('setGripDecrease') } end
+local function broken() run(1); early = calls('setCarRestrictor'); E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 150, 42; E.calls = {}; run(40); local c, k = 0, 0; for _, x in ipairs(E.calls) do if x[1] == 'setCarRestrictor' then if x[3] == 400 then c = c + 1 else k = k + 1 end end end; check('okrążenie zostaje ważne', calls('forceUserThrottleFor') == 0 and calls('engageGear') == 0); return { cut = c, weak = k, steer = calls('offsetUserSteering'), grip = calls('setGripDecrease') } end
 for _, id in ipairs({ 'coil', 'plugs', 'filter', 'turbo', 'pump', 'alternator', 'radiator', 'exhaust', 'sump', 'gearbox', 'rod', 'brake', 'bearing', 'puncture', 'lights', 'wipers', 'drs' }) do
   local bad; local ok, seen, toe = fix({ faults = { id } }); check('awaria naprawiona: ' .. id, ok); check('zbieżność tylko po drążku: ' .. id, toe == (id == 'rod'))
   local w = broken(); check('po naprawie auto zdrowe: ' .. id .. ' ' .. w.cut .. ' ' .. w.weak .. ' ' .. w.steer .. ' ' .. w.grip, w.cut == 0 and w.weak == 0 and w.steer == 0 and w.grip == 0)
@@ -833,7 +834,7 @@ end
 do -- skrzynia: trzy usterki
   local function on(t) local r = L.faultSet(t); return (r.stuck and 's' or '') .. (r.nogear and 'n' or '') .. (r.popout and 'p' or '') .. (r.gearbox and 'G' or '') end
   check('nazwy skrzyni', on('zacięcie') == 'sG' and on('bieg, wyskakuje') == 'npG' and on('skrzynia') == 'snpG' and on('WSZYSTKO') == 'snpG' and on('WSZYSTKO, -skrzynia') == '' and on('WSZYSTKO, -bieg') == 'spG' and on('SREDNIE') == '')
-  check('szansa rośnie', L.boxChance('stuck', 1) == 0 and L.boxChance('stuck', 10) > 0.3 and L.boxChance('nogear', 9) == 1); check('omijanie', L.skipGear(3, 2, 6) == 4 and L.skipGear(3, 4, 6) == 2 and L.skipGear(6, 5, 6) == 5 and L.skipGear(1, 2, 6) == 1)
+  check('szansa rośnie', L.boxChance('stuck', 1) == 0 and L.boxChance('stuck', 10) > 0.3 and L.boxChance('nogear', 9) == 1)
   local function box(kind, engage, lever)
     boot({ cfg = { FAULTS = 'WSZYSTKO', FAULT_CHANCE = 0, TEST_MODE = 1 } }); E.car.rpm, E.car.rpmLimiter, E.car.gas, E.car.gear, E.car.gearCount, E.car.speedKmh, E.locked = 6000, 7000, 1, 2, 6, 120, 0
     ac.INIConfig = { controlsConfig = function() return { get = function() return lever and 1 or 0 end } end }
@@ -845,13 +846,13 @@ do -- skrzynia: trzy usterki
   box('stuck'); local msg; for k = 1, 200 do shift(k % 2 == 0 and 3 or 4); run(0.7, function() msg = msg or table.concat(E.text, '|'):match('Skrzynia zacięta na (%d)') end); if msg then break end end
   check('zacięcie: ' .. tostring(msg), msg and tonumber(msg) == E.car.gear); local g = E.car.gear; for _ = 1, 50 do shift(5); run(0.1) end; check('zostaje na jednym biegu', E.car.gear == g); E.car.gear = 0; run(0.5); check('luz po teleporcie nie blokuje', E.t > E.locked)
   shift(1); run(0.3); check('znów zacięta, ale da się ruszyć', E.t < E.locked)
-  for _, engage in ipairs({ true, false }) do
-    box('nogear', engage); local bad; for k = 1, 400 do local want = 2 + k % 4; shift(want); run(0.2); local n = table.concat(E.text, '|'):match('Nie wchodzi (%d)'); if n then bad = tonumber(n); break end end
-    check('bieg nie wchodzi: ' .. tostring(bad), bad and bad >= 2 and bad <= 5)
-    if engage then run(0.5); check('sekwencyjna przeskakuje: ' .. E.car.gear, math.abs(E.car.gear - bad) == 1) else E.calls = {}; for _ = 1, 12 do E.car.gear = 1; run(0.1); E.car.gear = bad; run(0.1) end; run(1); check('bez zmiany biegu: nie ciągnie', calls('forceUserThrottleFor') > 20) end
-  end
-  box('nogear', true, true); local ok; for k = 1, 400 do shift(2 + k % 4); run(0.2); if shown('Nie wchodzi') then run(1); ok = E.car.gear == 0; break end end; check('drążek H: luz', ok)
-  box('popout', true); local gone, back; run(60, function() if E.car.gear == 0 then gone = true elseif gone then back = E.car.gear; return true end; if not gone and math.floor(E.t / 9) ~= E.slot then E.slot = math.floor(E.t / 9); E.car.gear = 2 + E.slot % 4 end end); check('wyskakuje i wraca', gone and back and back >= 2 and back <= 5)
+  local function cuts() local n = 0; for _, x in ipairs(E.calls) do if x[1] == 'setCarRestrictor' and x[3] == 400 then n = n + 1 end end return n end
+  box('nogear'); local bad; for k = 1, 400 do shift(2 + k % 4); run(0.2); local n = table.concat(E.text, '|'):match('Nie wchodzi (%d)'); if n then bad = tonumber(n); break end end
+  check('bieg nie wchodzi: ' .. tostring(bad), bad and bad >= 2 and bad <= 5); run(1); check('zepsuty bieg nie ciągnie', cuts() > 0 and E.calls[#E.calls][3] == 400); E.car.gear = bad == 5 and 4 or bad + 1; run(0.3); check('następny ciągnie', E.calls[#E.calls][3] == 0)
+  check('skrzynia nie psuje okrążenia', calls('engageGear') == 0 and calls('forceUserThrottleFor') == 0)
+  box('nogear', false, true); physics.lockUserGearboxFor = function(t, n) E.locked = E.t + t; if n then E.car.gear = 0 end end
+  local ok; for k = 1, 400 do shift(2 + k % 4); run(0.2); if shown('Nie wchodzi') then run(1); ok = E.car.gear == 0; break end end; check('drążek H: luz', ok)
+  box('popout'); local off, on; run(60, function() local v = 0; for k = #E.calls, 1, -1 do if E.calls[k][1] == 'setCarRestrictor' then v = E.calls[k][3]; break end end; if v == 400 then off = off or E.t elseif off then on = E.t; return true end; if not off and math.floor(E.t / 9) ~= E.slot then E.slot = math.floor(E.t / 9); E.car.gear = 2 + E.slot % 4 end end); check('wyskakuje i wraca', off and on and on - off > 0.6 and on - off < 1.2 and calls('engageGear') == 0)
   boot({ cfg = { FAULTS = 'bieg', TEST_MODE = 1 } }); local names = {}; local b = ui.button; ui.button = function(t) names[t] = true end; E.panel(); ui.button = b; check('tylko wybrana usterka', names[L.TEXT.PL.t_nogear] and not names[L.TEXT.PL.t_stuck] and not names[L.TEXT.PL.n_coil])
 end
 do -- przejazd w VR nie może się wywalić
@@ -909,5 +910,137 @@ if DRAW then local function shot2(n) DRAW('new', n); local a, b, c = ui.dwriteDr
   script.drawUI(); ui.dwriteDrawText, ui.drawRectFilled, ui.measureDWriteText = a, b, c end
   boot(); friend('FR'); park(); run(13); E.net.status.cb(E.others[1], work); run(0.1); shot2('h1'); bolts(true); shot2('h2')
   boot(); friend('FR'); park(); run(13); work.time = nil; E.net.status.cb(E.others[1], work); E.net.jobs.cb(E.others[1], { list = 'W1*10W2.10Z0.-0S0.-0' }); run(0.1); shot2('h3'); key(1, 0.7); press('d'); shot2('h4') end
+do -- zmiana zdania w trakcie: po każdym kroku i dowolnej nowej liście auto da się złożyć, a wybrane prace są zrobione
+  math.randomseed(7)
+  local OFF = { ballOff = 'ball', armOff = 'arm', rodOff = 'rod', discOff = 'disc', bearOff = 'bear', bayOff = 'p', underOff = 'p', boltsOff = 'z', wingOff = 'w', smallOff = 'p', sealOff = 'g', hoodOff = 'hb', nutsOff = 'nuts' }
+  local ON = { ballOn = 'ball', armOn = 'arm', rodOn = 'rod', discOn = 'disc', bearOn = 'bear', bayOn = 'p', underOn = 'p', boltsOn = 'z', wingOn = 'w', smallOn = 'p', glassPress = 'g', hoodOn = 'hb', nutsOn = 'nuts' }
+  local OUT = { armOut = 'arm', rodOut = 'rod', discOut = 'disc', bayOut = 'p', underOut = 'p', partOff = 'z', wingOut = 'w', glassOut = 'g', hoodUp = 'hb', wheelOff = 'nuts' }
+  local IN = { armIn = 'arm', rodIn = 'rod', discIn = 'disc', bayIn = 'p', underIn = 'p', partOn = 'z', wingIn = 'w', glassIn = 'g', hoodDown = 'hb', wheelOn = 'nuts', panel = 'z' }
+  local function doStep(w, s, first)
+    local function k(n) return n == 'p' and s.part or n end
+    local jack = s.at == 'wheel' or s.at == 'under'
+    if s.id == 'jackIn' then assert(not w.jack, 'jackIn'); w.jack = 'in' elseif s.id == 'jackUp' then assert(w.jack == 'in', 'jackUp'); w.jack = 'up' elseif s.id == 'jackDown' then assert(w.jack == 'up' and w.nuts == nil and not w.stand, 'jackDown'); w.jack = nil
+    elseif jack then assert(w.jack == 'up', 'bez podnośnika ' .. s.id) end
+    if s.id == 'standIn' then assert(not w.stand); w.stand = true elseif s.id == 'standOut' then assert(w.stand); w.stand = nil end
+    if s.at == 'under' and s.part then assert(w.stand, 'bez podpórki') end
+    if s.at == 'engine' and s.part and not w.nohood then assert(w.hb == 'out', 'maska zamknięta: ' .. s.id) end
+    if s.part == 'plugs' and s.id ~= 'bayCheck' then assert(w.coil == 'out', 'świece pod cewkami') end
+    if s.at == 'wheel' and (OFF[s.id] or IN[s.id] or ON[s.id] or OUT[s.id]) and not s.id:find('^nuts') and not s.id:find('^wheel') then assert(w.nuts == 'out', 'koło przeszkadza ' .. s.id) end
+    local n = OFF[s.id]; if n then n = k(n); assert(w[n] == nil or first and (n == 'nuts' or w.touch == n), s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'loose' end
+    n = OUT[s.id]; if n then n = k(n); assert(w[n] == 'loose' or n == 'hb' and w[n] ~= 'out' or n == 'nuts' and w[n] == 'in', s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'out' end
+    n = IN[s.id]; if n then n = k(n); assert(w[n] == 'out' or s.id == 'panel' and w[n] == 'loose', s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'in'; if n == 'hb' and not w.open then w.hb = nil end; if s.back then w['old' .. n] = true else w['old' .. n] = nil end end
+    n = ON[s.id]; if n then n = k(n); assert(w[n] == 'in' or w[n] == 'loose' and (s.back or n == 'nuts' or n == 'bear' or n == 'ball' or n == 'hb' or s.at == 'small') or n == 'nuts' and s.tight, s.id .. ' gdy ' .. tostring(w[n])); w[n] = nil end
+    if s.fix and not s.back then w.fixed[s.fix] = true end
+    if s.id == 'armOn' and not s.back then w.fixed.arm = true end
+    if s.id == 'wheelOn' and s.tyre then w.fixed.tyre = s.tyre end
+  end
+  local function pick(t, p) for _, id in ipairs(t) do if math.random() < 0.4 then p[id] = true end end end
+  local function plan(kind)
+    local p = { wheel = {}, arm = {}, zone = {}, fuel = 0, bay = {}, under = {}, small = {}, toe = {}, on = { [0] = {}, {}, {}, {} } }
+    if kind == 'wheel' then if math.random() < 0.5 then p.wheel[0] = math.random() < 0.2 and 'tight' or math.random(0, 1) end; p.arm[0] = math.random() < 0.4; pick(L.WHEELS, p.on[0])
+    elseif kind == 'engine' then for _, id in ipairs({ 'coil', 'plugs', 'filter', 'radiator', 'oil' }) do local r = math.random(); if r < 0.35 then p.bay[id] = 'new' elseif r < 0.5 and id ~= 'oil' then p.bay[id] = 'check' end end; p.engine = math.random() < 0.15
+    elseif kind == 'under' then pick(L.UNDER, p.under); p.side = 0
+    elseif kind == 'zone' then p.zone[0] = math.random() < 0.5
+    elseif kind == 'wing' then p.wing = math.random() < 0.5 elseif kind == 'glass' then p.glass = math.random() < 0.5
+    elseif kind == 'small' then p.small.lights = math.random() < 0.5 or nil elseif kind == 'fuel' then p.fuel = math.random(0, 2) * 10 end
+    return p
+  end
+  local cfg0 = L.readConfig(function(k, d) return d end)
+  local n, bad, why = 0, 0, {}
+  for _, kind in ipairs({ 'wheel', 'engine', 'under', 'zone', 'wing', 'glass', 'small', 'fuel' }) do for try = 1, 1500 do
+    local open, D = math.random() < 0.3 and kind ~= 'under', L.newDamage(); cfg0.OPEN = open
+    local build = function(p) local r = {}; for _, s in ipairs(L.buildSteps(D, cfg0, p, nil, { [0] = 0, 0, 0, 0 }, 0)) do if s.at ~= 'toe' then r[#r + 1] = s end end return r end
+    local old, new = build(plan(kind)), build(plan(kind))
+    if #old > 0 then
+      local d = math.random(0, #old - 1); local touched = math.random() < 0.5 and not old[d + 1].id:find('^jack') and old[d + 1].kind ~= 'tap'
+      local w = { fixed = {}, open = open }
+      local ok, e = pcall(function()
+        for q = 1, d do doStep(w, old[q]) end
+        if touched and OFF[old[d + 1].id] then doStep(w, old[d + 1]); w.touch = OFF[old[d + 1].id]; w.touch = w.touch == 'p' and old[d + 1].part or w.touch elseif touched and ON[old[d + 1].id] == 'nuts' then w.nuts = w.nuts or 'in' end
+        local c = L.resume(old, d, touched, new, false)
+        if #c == 0 and (kind == 'wheel' or kind == 'under') then w.jack = nil end
+        for k, s in ipairs(c) do doStep(w, s, true) end
+        for k, v in pairs(w) do if k ~= 'fixed' and k ~= 'open' and k ~= 'touch' and k:sub(1, 3) ~= 'old' then error('zostało ' .. k .. '=' .. tostring(v)) end end
+        for _, s in ipairs(new) do if s.fix and s.fix ~= 'check' and not w.fixed[s.fix] then error('nie zrobiono ' .. s.fix) end; if s.id == 'armOn' and not w.fixed.arm then error('wahacz') end; if s.tyre and w.fixed.tyre ~= s.tyre then error('opona') end end
+      end)
+      n = n + 1
+      if not ok then bad = bad + 1; local key = kind .. ': ' .. tostring(e):gsub('^.-:%d+: ', ''); why[key] = (why[key] or 0) + 1
+        if why[key] == 1 then local function l(t) local r = {}; for i, s in ipairs(t) do r[i] = s.id .. (s.part and ':' .. s.part or '') .. (s.back and '<' or '') end return table.concat(r, ' ') end; print(key .. '\n  old ' .. d .. (touched and '+' or '') .. ' ' .. l(old) .. '\n  new ' .. l(new) .. '\n  c   ' .. l(select(2, pcall(L.resume, old, d, touched, new, false)))) end end
+    end
+  end end
+  check('zmiana listy w dowolnej chwili: ' .. bad .. ' z ' .. n, bad == 0 and n > 5000)
+end
+do -- zmiana listy w trakcie pracy, tak jak robi to kierowca
+  local function begin(faults, o) o = o or {}; boot({ jack = true, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1, DIAGNOSTICS = 'LATWA', FAULT_CHANCE = 0 } }); E.car.rpm, E.car.turboCount = 0, 1; run(0.2)
+    for _, id in ipairs(faults) do E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil end; if o.susp then E.car.suspensionDamage[1] = o.susp end; run(0.8); park(); open() end
+  local function top() for _ = 1, 25 do press('u'); if shown('1/') then break end end end
+  local function all() local r = {}; robot(function(v) E.keys.sp = v end, nil, function() for _, x in ipairs(E.text) do for _, y in ipairs({ 'Odepnij: filtr powietrza', 'Podnieś maskę', 'Zamknij maskę', 'Zdejmij koło · lewy przód' }) do if x:find(y, 1, true) then r[y] = true end end end end); run(2); return r end
+  local function till(text) robot(function(v) E.keys.sp = v end, nil, function() return shown(text) end); E.keys.sp = nil; run(0.1) end
+  -- cewka wyjęta, a to filtr
+  begin({ 'coil', 'filter' }); check('filtr na razie zostaje', toRow('Filtr powietrza')); press('r'); top(); press('sp'); till('Załóż nowe: cewki')
+  check('podpowiedź zmiany listy', shown('zmień listę prac')); press('bk'); check('lista w trakcie', shown('Zmień listę prac') and shown('Pracuj dalej')); check('zatwierdzanie widać', shown('zatwierdź i pracuj dalej'))
+  check('cewki na liście jako do zrobienia', toRow('Cewki') and MARK():find('wymień')); press('r'); check('cewki zostają', MARK():find('zostaw') ~= nil); check('filtr dochodzi', toRow('Filtr powietrza') and MARK():find('zostaw')); press('r')
+  press('t'); check('najpierw stara cewka wraca', shown('Załóż z powrotem: cewki')); local seen = all()
+  check('filtr zrobiony bez zamykania maski', seen['Odepnij: filtr powietrza'] and not seen['Podnieś maskę'] and shown('Naprawa skończona'))
+  key(1, 0.7); check('cewka dalej do wymiany, filtr nie', toRow('Cewki') and not toRow('Filtr powietrza'))
+  -- bez zmian: praca idzie dalej z tego samego miejsca
+  begin({ 'coil' }); top(); press('sp'); till('Załóż nowe: cewki'); press('bk'); press('t'); check('bez zmian zostaje ten sam krok', shown('Załóż nowe: cewki')); press('bk'); press('bk'); check('Backspace wraca do pracy', shown('Załóż nowe: cewki')); E.keys.bk = true; run(1.2); E.keys.bk = nil; run(0.3); check('przytrzymany Backspace kończy', not shown('cewki') and not shown('Zmień listę'))
+  -- koło zdjęte, wahacz jednak zostaje, dochodzi drugie koło
+  begin({}, { susp = 0.5 }); top(); press('sp'); till('Odkręć sworzeń wahacza'); press('bk'); check('auto wisi przy otwartej liście', E.lift > 0.03); check('wahacz', toRow('Wahacz: prawy przód')); press('r'); check('lewe koło', toRow('Koło: lewy przód')); press('r'); press('t')
+  check('od razu zakłada koło', shown('Załóż')); E.calls = {}; seen = all(); check('wahacz bez zmian, koło założone, auto na ziemi', calls('susp') == 0 and E.car.suspensionDamage[1] == 0.5 and E.vis.RIM_RF == true and E.lift < 0.01 and shown('Naprawa skończona'))
+  check('drugie koło zrobione', seen['Zdejmij koło · lewy przód'] and calls('compound') >= 1)
+  -- wszystko odznaczone, zanim ruszyła śruba
+  begin({}, { susp = 0.5 }); top(); press('sp'); till('Odkręć nakrętki'); press('bk'); toRow('Wahacz: prawy przód'); press('r'); toRow('Koło: prawy przód'); for _ = 1, 4 do if MARK():find('zostaw stare') then break end press('r') end; press('t'); check('zostaje opuszczenie auta', shown('Opuść auto') and not shown('nakrętki')); robot(function(v) E.keys.sp = v end); run(2); check('auto na ziemi, koniec', E.lift < 0.01 and shown('Naprawa skończona'))
+end
+do -- kierowca, który ciągle zmienia zdanie: naprawa zawsze się kończy, auto stoi na ziemi i nic nie wisi
+  for try = 1, 30 do
+    math.randomseed(try); local lv = ({ 'LATWY', 'NORMALNY', 'TRUDNY' })[try % 3 + 1]
+    boot({ jack = true, open = try % 4 == 0, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1, DIAGNOSTICS = try % 5 == 0 and 'KOMPUTER' or 'LATWA', DIFFICULTY = lv, FAULT_CHANCE = 0 } }); E.car.isOpenWheeler = try % 4 == 0; E.car.rpm, E.car.turboCount = 0, 1; run(0.2)
+    for _, id in ipairs({ 'coil', 'plugs', 'sump', 'rod', 'brake', 'lights', 'radiator', 'filter' }) do if math.random() < 0.5 then E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil end end
+    E.car.suspensionDamage[1], E.car.damage[0] = math.random() < 0.5 and 0.5 or 0, math.random() < 0.5 and 60 or 0; run(0.8); park(); key(1, 0.7); press('t')
+    local edits, beat, ended, last, stuck = 0, 0, false, nil, 0
+    local function f()
+      local t = table.concat(E.text, '|'); beat = beat + 1
+      if t:find('Naprawa skończona', 1, true) or t:find('Co robisz', 1, true) and t:find('nic nie wybrano', 1, true) then ended = true; return true end
+      local on = false
+      if t:find('Co robisz w boksie', 1, true) then E.keys.t = beat % 10 < 4; E.keys.sp = nil; return end
+      E.keys.t = nil
+      if t:find('Wybierz', 1, true) then E.keys.r = beat % 8 < 3 else E.keys.r = nil end
+      if t:find('Ustaw zbieżność', 1, true) and not t:find('Zablokuj', 1, true) then E.keys.r = beat % 60 < 3; on = beat % 60 > 8 and beat % 60 < 40
+      elseif t:find('Naciśnij', 1, true) or t:find('Pompuj', 1, true) then on = beat % 12 < 6
+      elseif t:find('PUŚĆ', 1, true) or t:find('Puść', 1, true) then on = false
+      else on = true end
+      E.keys.sp = on or nil
+    end
+    for _ = 1, 25 do
+      run(0.5 + 3 * math.random(), f); if ended then break end; E.keys.sp, E.keys.r, E.keys.t = nil, nil, nil; run(0.1)
+      if edits < 12 and not shown('Co robisz') then press('bk'); if shown('Zmień listę prac') then edits = edits + 1
+        for _ = 1, 3 do for _ = 1, math.random(1, 6) do press('d') end; if not shown('1/') then press('r') end end; press('t') end end
+    end
+    run(500, f); E.keys.sp, E.keys.r, E.keys.t = nil, nil, nil; run(3); local hid, hang = '', 0
+    for name, v in pairs(E.vis) do if v == false then hid = hid .. ' ' .. name end end; for _, c in ipairs(E.copies) do if not c.dead then hang = hang + 1 end end
+    check('ciągłe zmiany ' .. try .. ': zmian ' .. edits .. ', koniec ' .. tostring(ended) .. ', lift ' .. string.format('%.3f', E.lift) .. ', schowane' .. hid .. ', luzem ' .. hang .. ' | ' .. table.concat(E.text, '|'):sub(1, 120), ended and edits > 0 and E.lift < 0.01 and hid == '' and hang == 0)
+  end
+end
+do -- z daleka lekki model mechanika, z bliska pełny
+  local function crew() for _, c in ipairs(E.crew) do if c.refs and not c.dead then return c end end end
+  boot(); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); local c = crew(); check('z bliska: lekki schowany', c.vis['FRPR:Suit_far'] == false and c.vis['FRPR:Suit'] ~= false)
+  E.sim.cameraPosition = vec3(30, 2, 0); run(0.1); check('z daleka: lekki', c.vis['FRPR:Suit_far'] == true and c.vis['FRPR:Suit'] == false and c.vis['FRPR:Gun'] == false)
+  E.sim.cameraFOV = 10; run(0.1); check('zbliżenie kamery: pełny', c.vis['FRPR:Suit_far'] == false and c.vis['FRPR:Suit'] == true)
+  boot({ oldcrew = true }); crash(0, 0.5); park(); key(1, 0.7); key(1, 0.05); run(1); E.sim.cameraPosition = vec3(30, 2, 0); run(0.1); check('stara paczka: zawsze pełny', crew() and crew().vis['FRPR:Suit'] ~= false)
+end
+do -- lista prac w alei serwisowej
+  local function lane(o, f) boot(o); E.sel = MARK; if f then f() end; crash(60, 0.5); E.car.speedKmh, E.car.speedMs = 120, 33; run(2.5); E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = true, 60, 17; E.calls = {}; run(0.2) end
+  local function stop() E.car.isInPit, E.car.speedKmh, E.car.speedMs = true, 0, 0; run(0.3) end
+  lane(); check('aleja: podpowiedź', shown('otwórz listę prac') and not shown('Przytrzymaj')); press('t'); check('aleja: lista', shown('Lista prac, zaczniesz w boksie') and shown('gotowe, schowaj')); check('aleja: auto jedzie dalej', calls('lockUserControlsFor') == 0 and calls('forceUserBrakesFor') == 0)
+  check('aleja: wybór', toRow('Nadwozie: przód')); press('r'); check('aleja: zderzak zostaje', MARK():find('zostaw') ~= nil); press('t'); check('aleja: zapisane', not shown('schowaj listę') and not shown('Odkręć')); stop()
+  check('w boksie lista sama wraca', shown('Co robisz') and shown('Lista z alei')); check('wybór pamiętany', toRow('Nadwozie: przód') and MARK():find('zostaw')); press('t'); check('jeden klawisz zaczyna', shown('Odkręć nakrętki') or shown('Wsuń'))
+  lane(); press('t'); toRow('Nadwozie: przód'); press('r'); stop(); check('otwarta lista przechodzi do boksu', shown('Co robisz') and toRow('Nadwozie: przód') and MARK():find('zostaw'))
+  lane(); press('t'); E.car.isInPitlane, E.car.speedKmh = false, 100; run(0.2); check('przejazd bez postoju zamyka', not shown('Lista prac')); park(); run(0.2); check('i nic nie zostaje', not shown('Lista z alei') and shown('Przytrzymaj'))
+  lane({ cfg = { LANE_LIST = 0 } }); check('admin może wyłączyć', not shown('otwórz listę prac'))
+  lane(nil, function() ac.INIConfig = { controlsConfig = function() return { get = function(_, a, b, d) return b == 'INPUT_METHOD' and 'KEYBOARD' or d end } end } end); press('t'); check('klawiatura: lista jest', shown('Lista prac')); local a = table.concat(E.text, '|'):match('(%d+/%d+)'); press('d'); press('r'); press('sp'); check('klawiatura: strzałki dalej prowadzą auto', table.concat(E.text, '|'):match('(%d+/%d+)') == a and shown('Lista prac')); press('t'); check('klawiatura: T chowa', not shown('Lista prac,'))
+  stop(); park(); boot(); park(); run(0.1); E.car.isInPit = false; E.car.speedKmh = 30; run(0.5); check('wyjazd z boksu: bez podpowiedzi', not shown('otwórz listę prac'))
+  boot({ vr = true }); crash(60, 0.5); E.car.speedKmh = 120; run(2.5); E.car.isInPitlane, E.car.speedKmh = true, 60; run(0.2); E.vr.hands[1].triggerIndex = 1; run(0.1); E.vr.hands[1].triggerIndex = 0; run(0.1); check('VR: lista w alei', shown('Lista prac'))
+end
 print(string.format('%d OK, %d błędów', pass, fail))
 assert(fail == 0)
