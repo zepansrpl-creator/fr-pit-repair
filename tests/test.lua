@@ -210,7 +210,7 @@ local function boot(opt)
   ac.VertexBuffer = function(n) local b = buffer(n); for i = 0, n - 1 do b.raw[i] = {} end return b end
   setTimeout = function(f, d) E.timers[#E.timers + 1] = { E.t + d, f } end
   render = { BlendMode = {}, DepthMode = {}, CullMode = {}, setBlendMode = function() end, setDepthMode = function() end, setCullMode = function() end,
-    circle = function() end, quad = function(a, b, c, d) assert(a.x and b.x and c.x and d.x); E.lines = (E.lines or 0) + 1 end, shaderedQuad = function(q) assert(q.textures.txPanel); E.quads = E.quads + 1 end,
+    circle = function() end, quad = function(a, b, c, d) assert(a.x and b.x and c.x and d.x); E.lines = (E.lines or 0) + 1 end, shaderedQuad = function(q) assert(q.textures.txPanel and not q.pos); E.quads = E.quads + 1; E.board = q end,
     createMouseRay = function() return { sphere = function(_, c, r) return E.ray and c:distance(E.ray) < r and 1 or -1 end } end }
   ui = { KeyIndex = { Space = 'sp', Left = 'l', Right = 'r', Up = 'u', Down = 'd', Back = 'bk', T = 't' }, Icons = {}, OnlineExtraFlags = {}, WindowFlags = {},
     measureDWriteText = function(t, s) return vec2(#t * s * 0.5, s * 1.3) end, dwriteDrawText = function(t) E.text[#E.text + 1] = t end, drawRectFilled = function() end,
@@ -1025,6 +1025,20 @@ do -- kierowca, który ciągle zmienia zdanie: naprawa zawsze się kończy, auto
     check('ciągłe zmiany ' .. try .. ': zmian ' .. edits .. ', koniec ' .. tostring(ended) .. ', lift ' .. string.format('%.3f', E.lift) .. ', schowane' .. hid .. ', luzem ' .. hang .. ' | ' .. table.concat(E.text, '|'):sub(1, 120), ended and E.lift < 0.01 and hid == '' and hang == 0); all = all + edits
   end
   check('zmian było dużo: ' .. all, all > 60)
+end
+do -- VR: napisy nie mogą być do góry nogami ani lustrzane
+  boot({ vr = true }); crash(0, 0.5); park(); run(0.2); local q = E.board; local g, eye = q.values, E.sim.headsetPosition
+  local function uv(p) local d = p - g.gMid; return 0.5 + d:dot(g.gRight) / g.gSize.x, 0.5 - d.y / g.gSize.y end
+  local a, b = uv(q.p1); local c, d = uv(q.p3); check('VR: lewy górny róg to początek obrazu', math.abs(a) < 0.001 and math.abs(b) < 0.001 and math.abs(c - 1) < 0.001 and math.abs(d - 1) < 0.001 and q.p1.y > q.p4.y)
+  -- lewa strona auta ma x > 0, gdy przód to +z: patrząc do przodu, prawa ręka to -x
+  local look = (g.gMid - eye); check('VR: prawa strona patrzącego', L.G.cross(vec3(look.x, 0, look.z):normalize(), vec3(0, 1, 0)):dot(g.gRight) > 0.999)
+end
+do -- zjazd do boksu: nasza lista od razu, okno gry schowane, mechanicy gry nie blokują
+  local function arrive(o, hit) boot(o); if hit then crash(60, 0.5) end; E.car.speedKmh, E.car.speedMs = 120, 33; run(2.5); E.car.isInPitlane, E.car.speedKmh = true, 60; run(0.5); E.car.isInPit, E.car.speedKmh, E.car.speedMs = true, 0, 0; E.car.isRepairing = 'true'; run(0.3) end
+  arrive(nil, true); check('po zjeździe lista sama się otwiera', shown('Co robisz w boksie')); check('okno gry schowane', E.quick == true); press('t'); check('naprawa rusza mimo mechaników gry', shown('Odkręć') or shown('Wsuń'))
+  arrive(nil, true); press('bk'); run(1); check('zamknięta nie wraca sama', not shown('Co robisz')); key(1, 0.7); check('ale można ją otworzyć', shown('Co robisz'))
+  arrive(nil, false); check('sprawne auto: lista nie wyskakuje', not shown('Co robisz') and shown('Przytrzymaj'))
+  arrive({ cfg = { LANE_LIST = 0 } }, true); check('bez listy w alei też się otwiera', shown('Co robisz w boksie'))
 end
 do -- zerwany gwint nakrętki koła: wymiana od razu albo jazda z ryzykiem
   local function top() for _ = 1, 25 do press('u'); if shown('1/') then break end end end

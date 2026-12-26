@@ -339,8 +339,7 @@ L.TEXT = {
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
     ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', cross = 'Dobry moment, ale nie na krzyż: koło trzyma słabiej', again = 'Popraw tę śrubę: od %d do %d Nm', pickNext = 'Wybierz następną śrubę', besideNut = 'Wybierz śrubę naprzeciwko', torqueBlind = 'Trzymaj {K}: od %d do %d Nm', lEASY = 'łatwy', lNORMAL = 'normalny', lHARD = 'trudny', lEXPERT = 'ekspert', strip = 'Zerwany gwint!', tornOff = 'Zerwany gwint: odkręć nakrętkę', tornStud = 'Wybij starą szpilkę', tornNew = 'Włóż nową szpilkę', tornCentre = 'Załóż nową nakrętkę', tornLeave = 'Zostaw zerwaną nakrętkę', leaveHint = '{K}: zostaw tak i jedź z ryzykiem', tornLeft = 'Zostawione: koło trzyma słabiej', nutFirst = 'Najpierw dokończ nakrętki', done = 'Naprawa skończona: %s',
     crash = 'Uszkodzenia: %s. Zjedź do boksu.', wobble = 'Koło jest luźne, zjedź do boksu!', lost = 'Koło odpadło!',
-    pitBusy = 'Poczekaj, aż mechanicy skończą',
-    service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
+        service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
     start = 'Zacznij', jobs = 'prace: %d', nothing = 'nic nie wybrano', fixIt = 'wymień', leave = 'zostaw', tight = 'dokręć', newT = 'nowe: %s', oldT = 'zostaw stare', noWheel = 'brak koła',
     allWheels = 'Wszystkie koła', mWheel = 'Koło: %s', mArm = 'Wahacz: %s', mZone = 'Nadwozie: %s', mFuel = 'Paliwo (jest %d L)', mWing = 'Spojler', mGlass = 'Przednia szyba', mEngine = 'Silnik', full = 'do pełna',
     menuGo = '{K}: zatwierdź i zacznij', menuGoTop = 'Zatwierdź: wiersz „Zacznij” na górze, {K}', menuGoBtn = 'Zatwierdź i zacznij', menuNone = 'Zaznacz, co chcesz zrobić', menuQuit = '{K}: zamknij',
@@ -399,7 +398,6 @@ L.TEXT = {
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
     ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', cross = 'Right torque, wrong order: the wheel holds less', again = 'Redo this bolt: %d to %d Nm', pickNext = 'Pick the next bolt', besideNut = 'Pick the opposite nut', torqueBlind = 'Hold {K}: %d to %d Nm', lEASY = 'easy', lNORMAL = 'normal', lHARD = 'hard', lEXPERT = 'expert', strip = 'Stripped thread!', tornOff = 'Stripped thread: undo the nut', tornStud = 'Knock the old stud out', tornNew = 'Fit a new stud', tornCentre = 'Fit a new nut', tornLeave = 'Leave the stripped nut', leaveHint = '{K}: leave it and take the risk', tornLeft = 'Left as it is: the wheel holds less', nutFirst = 'Finish the nuts first', done = 'Repair finished: %s',
     crash = 'Damage: %s. Head for the pits.', wobble = 'Loose wheel, come to the pits!', lost = 'You lost a wheel!',
-    pitBusy = 'Wait for the crew to finish',
     service = 'Pit box: tyres, fuel, repairs', serviceAct = 'Hold {K} to open the job list', menu = 'What are you doing in the pits?',
     start = 'Start', jobs = 'jobs: %d', nothing = 'nothing selected', fixIt = 'replace', leave = 'leave it', tight = 'tighten', newT = 'new: %s', oldT = 'keep the old one', noWheel = 'no wheel',
     allWheels = 'All wheels', mWheel = 'Wheel: %s', mArm = 'Suspension arm: %s', mZone = 'Bodywork: %s', mFuel = 'Fuel (%d L now)', mWing = 'Rear wing', mGlass = 'Windscreen', mEngine = 'Engine', full = 'fill up',
@@ -5454,7 +5452,7 @@ function W.keepTyres()
   if busy or W.busy or now < (W.checkTill or 0) then
     if W.busy and not busy then W.checkTill = now + 1.5 end
     local k = W.tyres
-    if k and not R and now > graceUntil then
+    if k and now > graceUntil then -- także w trakcie naprawy: nowe opony zakłada kierowca, nie gra
       for i = 0, 3 do
         if my.wheels[i].tyreVirtualKM < k.km[i] - 0.05 or k.flat[i] and not my.wheels[i].isBlown then
           if physics.setTyresCompound then physics.setTyresCompound(0, i, k.compound[i]) end
@@ -5704,9 +5702,12 @@ local function updateMenu(dt)
 end
 
 function W.lane() -- wjazd do alei serwisowej: listę można ułożyć, zanim auto stanie w boksie
-  if not my.isInPitlane then W.inLane, W.coming, W.saved = false, false, nil; return false end
+  if not my.isInPitlane then W.inLane, W.coming, W.saved, W.arrived = false, false, nil, false; return false end
   if not W.inLane then W.inLane, W.coming, W.laneAt = true, my.speedKmh > 5, now end
-  if my.isInPit and my.speedKmh < 2 then W.coming = false end
+  if my.isInPit and my.speedKmh < 2 then
+    if W.coming then W.arrived, W.asked = true, W.asked or W.wish() end -- wybór z okna gry, zanim je schowamy
+    W.coming = false
+  end
   return W.coming and cfg.LANE_LIST ~= 0 and not R and not N.work and not N.asking and not my.isInPit and not sim.isReplayActive
 end
 
@@ -6581,12 +6582,9 @@ local function drawPanel(o, k)
     local list, n = damageList(true)
     local head = n > 0 and T('prompt') .. ': ' .. list or T('service')
     put(head, fit(head, '', 22, k), 24, 22, GREY, k, o)
-    if crewBusy() then put(T('pitBusy'), 34, 24, 66, WHITE, k, o)
-    else
-      putKey(T('serviceAct'), keyName('act'), fit(T('serviceAct'), keyName('act'), 34, k), 24, 66, WHITE, k, o)
-      bar(24, 150, PW - 48, 12, rgbm(1, 1, 1, 0.15), k, o)
-      bar(24, 150, (PW - 48) * math.min(1, startHold / 0.6), 12, GREEN, k, o)
-    end
+    putKey(T('serviceAct'), keyName('act'), fit(T('serviceAct'), keyName('act'), 34, k), 24, 66, WHITE, k, o)
+    bar(24, 150, PW - 48, 12, rgbm(1, 1, 1, 0.15), k, o)
+    bar(24, 150, (PW - 48) * math.min(1, startHold / 0.6), 12, GREEN, k, o)
     return
   end
   local st, t = R.step, R.targets[R.sel]
@@ -6651,13 +6649,32 @@ end
 
 local canvas
 local quad = {
-  async = true, pos = vec3(), width = 0.95, height = 0.25, up = vec3(0, 1, 0),
-  textures = { txPanel = false }, values = { gWhite = 1 },
+  async = true, p1 = vec3(), p2 = vec3(), p3 = vec3(), p4 = vec3(), at = vec3(), width = 0.95, height = 0.25,
+  textures = { txPanel = false }, values = { gWhite = 1, gMid = vec3(), gRight = vec3(1, 0, 0), gSize = vec2(1, 1) },
+  -- miejsce na obrazie liczymy z położenia w świecie: pin.Tex gra odwraca i w VR napisy były do góry nogami
   shader = [[float4 main(PS_IN pin) {
-    float4 c = txPanel.Sample(samAnisotropic, pin.Tex);
+    float3 d = pin.PosC + gCameraPosition - gMid;
+    float4 c = txPanel.Sample(samAnisotropic, float2(0.5 + dot(d, gRight) / gSize.x, 0.5 - d.y / gSize.y));
     return float4(c.rgb * gWhite, c.a);
   }]],
 }
+
+-- Pionowy prostokąt zwrócony do patrzącego; p1..p4: lewy górny, prawy górny, prawy dolny, lewy dolny
+function F.board(q, eye)
+  local f = vec3(q.at.x - eye.x, 0, q.at.z - eye.z)
+  if f:length() < 0.001 then return end
+  f = f:normalize()
+  local x, h, v = vec3(-f.z, 0, f.x), q.width / 2, vec3(0, q.height / 2, 0) -- prawa strona patrzącego
+  q.p1, q.p2, q.p3, q.p4 = q.at - x * h + v, q.at + x * h + v, q.at + x * h - v, q.at - x * h - v
+  local g = q.values
+  g.gMid, g.gRight, g.gSize = q.at, x, vec2(q.width, q.height)
+  g.gWhite = sim.whiteReferencePoint
+  render.shaderedQuad(q)
+end
+function F.newBoard(texture, width, height)
+  return { async = true, p1 = vec3(), p2 = vec3(), p3 = vec3(), p4 = vec3(), at = vec3(), width = width, height = height, textures = { txPanel = texture },
+    values = { gWhite = 1, gMid = vec3(), gRight = vec3(1, 0, 0), gSize = vec2(1, 1) }, shader = quad.shader }
+end
 
 local function withFont(fn, ...)
   ui.pushDWriteFont('Segoe UI;Weight=Bold')
@@ -6676,7 +6693,7 @@ function N.updateLabels()
       local l = N.labels[i]
       if not l then
         l = { canvas = ui.ExtraCanvas(vec2(640, 128), 4), at = -9 }
-        l.quad = { async = true, pos = vec3(), width = 1.8, height = 0.36, up = vec3(0, 1, 0), textures = { txPanel = l.canvas }, values = { gWhite = 1 }, shader = quad.shader }
+        l.quad = F.newBoard(l.canvas, 1.8, 0.36)
         N.labels[i] = l
       end
       if now - l.at > 0.5 then
@@ -6704,10 +6721,9 @@ function N.drawLabels(eye)
     local c = ac.getCar(i)
     if c and l.at > 0 then
       local size = math.max(1, math.min(3, c.position:distance(eye) / 14))
-      l.quad.pos = c.position + vec3(0, 1.75 + 0.2 * size, 0)
+      l.quad.at = c.position + vec3(0, 1.75 + 0.2 * size, 0)
       l.quad.width, l.quad.height = 1.8 * size, 0.36 * size
-      l.quad.values.gWhite = sim.whiteReferencePoint
-      render.shaderedQuad(l.quad)
+      F.board(l.quad, eye)
     end
   end
 end
@@ -6761,7 +6777,7 @@ function script.update(dt)
   if cfg.MANUAL_PIT ~= 0 and yes(my.isRefueling) and lastFuel and my.fuel > lastFuel + 0.05 then physics.setCarFuel(0, lastFuel)
   else lastFuel = my.fuel end
   W.keepTyres()
-  W.quick(M ~= nil or R ~= nil)
+  W.quick(M ~= nil or R ~= nil or my.isInPit and my.speedKmh < 2) -- w boksie zamiast okna gry jest nasza lista
 
   S.update()
   N.update(dt)
@@ -6785,7 +6801,7 @@ function script.update(dt)
       openMenu('lane')
       if I.steering() == 'KEYBOARD' then dev = 'mouse' end
     end
-  elseif prompt and W.saved and not crewBusy() and not N.work then openMenu()
+  elseif prompt and not N.work and (W.saved or W.arrived and (W.asked or L.needs(D, cfg, blownNow(), risk).any)) then W.arrived = false; openMenu() -- po zjeździe lista otwiera się sama
   elseif R then
     if my.speedKmh > 10 then
       stopRepair(false) -- ktoś wypchnął auto z boksu
@@ -6803,7 +6819,7 @@ function script.update(dt)
   elseif N.work then openMenu()
   elseif prompt and N.reopen and now > N.reopen then N.reopen = nil; openMenu() -- po diagnostyce od razu wyniki
   elseif prompt then
-    if I.act and not crewBusy() then
+    if I.act then
       startHold = startHold + dt
       if startHold > 0.6 then startHold = 0; openMenu() end
     else startHold = 0 end
@@ -6874,8 +6890,8 @@ function script.draw3D()
       if M.rel then M.pos = world(M.rel) end -- w czasie jazdy lista jedzie z autem
       if not M.pos then M.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * saved.vrFar + vec3(0, saved.vrUp - (MH / 2 - ROW_Y - ROW_H / 2) / PW, 0) end -- wzrok trafia od razu w „Zacznij”
       if M.lane and not M.rel then M.rel = cw.worldToLocal:transformPoint(M.pos) end
-      quad.pos, quad.width = M.pos, 1
-      local n = (eye - M.pos):normalize()
+      quad.at, quad.width = M.pos, 1
+      local n = vec3(eye.x - M.pos.x, 0, eye.z - M.pos.z):normalize()
       local a = sim.headsetLook:dot(n)
       if a < -0.2 then
         local hit = eye + sim.headsetLook * ((M.pos - eye):dot(n) / a)
@@ -6885,20 +6901,19 @@ function script.draw3D()
     elseif R then
       local t = world(R.targets[1].p)
       local d = vec3(eye.x - t.x, 0, eye.z - t.z):normalize()
-      quad.pos = vec3(t.x + d.x * 0.15, math.max(t.y + 0.42, R.step.at == 'under' and groundY() + 0.75 or -1e9) + saved.vrUp, t.z + d.z * 0.15)
+      quad.at = vec3(t.x + d.x * 0.15, math.max(t.y + 0.42, R.step.at == 'under' and groundY() + 0.75 or -1e9) + saved.vrUp, t.z + d.z * 0.15)
       quad.width = 0.95
     else
-      quad.pos = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * saved.vrFar + vec3(0, saved.vrUp - 0.15, 0)
+      quad.at = eye + vec3(sim.headsetLook.x, 0, sim.headsetLook.z):normalize() * saved.vrFar + vec3(0, saved.vrUp - 0.15, 0)
       quad.width = 0.8
     end
     quad.height = quad.width * MH / PW
-    if not M then quad.pos = quad.pos + vec3(0, (MH - PH) / 2 / PW * quad.width, 0) end -- panel leży na dole płótna
+    if not M then quad.at = quad.at + vec3(0, (MH - PH) / 2 / PW * quad.width, 0) end -- panel leży na dole płótna
     quad.textures.txPanel = canvas
-    quad.values.gWhite = sim.whiteReferencePoint
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Off)
     render.setCullMode(render.CullMode.None)
-    render.shaderedQuad(quad)
+    F.board(quad, eye)
   end
   W.vrDraw()
   render.setCullMode(render.CullMode.Back)
@@ -6997,15 +7012,15 @@ function W.vrDraw()
   if not sim.isVRConnected or not W.canvas or not W.shown() or R or M or sim.cameraMode ~= ac.CameraMode.Cockpit then return end
   local eye = Q.field(my, 'driverEyesPosition', nil) or vec3(0, my.aabbCenter.y + 0.25, -0.1)
   local k = math.min(1.1, saved.vrFar * 0.55)
-  W.quad = W.quad or { async = true, pos = vec3(), width = 0.2, height = 0.1, up = vec3(0, 1, 0), textures = { txPanel = false }, values = { gWhite = 1 }, shader = quad.shader }
-  W.quad.pos = my.bodyTransform:transformPoint(vec3(eye.x - 0.34 * k, eye.y - 0.2 + saved.vrUp, eye.z + 0.75 * k))
+  W.quad = W.quad or F.newBoard(false, 0.2, 0.1)
+  W.quad.at = my.bodyTransform:transformPoint(vec3(eye.x - 0.34 * k, eye.y - 0.2 + saved.vrUp, eye.z + 0.75 * k))
   W.quad.width = 0.26 * k
   W.quad.height = W.quad.width * (4 * W.ROW + 16) / W.GW
-  W.quad.textures.txPanel, W.quad.values.gWhite = W.canvas, sim.whiteReferencePoint
+  W.quad.textures.txPanel = W.canvas
   render.setBlendMode(render.BlendMode.AlphaBlend)
   render.setDepthMode(render.DepthMode.Off)
   render.setCullMode(render.CullMode.None)
-  render.shaderedQuad(W.quad)
+  F.board(W.quad, sim.headsetPosition)
 end
 
 function script.drawUI()
