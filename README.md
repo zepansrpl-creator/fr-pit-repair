@@ -1,4 +1,4 @@
-# FR Pit Repair 0.17.0 (wersja testowa)
+# FR Pit Repair 0.18.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -232,7 +232,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.17.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.18.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -287,7 +287,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
-- **Następna wersja (jeszcze niewydana)**: zerwany gwint nakrętki koła można wymienić od razu (odkręcenie nakrętki, wybicie szpilki, nowa szpilka, dokręcenie) albo zostawić i jechać z ryzykiem; napisy w VR (i napis nad naprawianym autem) nie są już do góry nogami; po zjeździe uszkodzonym autem lista prac otwiera się sama, okno pit stopu gry jest w boksie schowane, a mechanicy gry nie blokują rozpoczęcia pracy.
+- **0.18.0**: zerwany gwint nakrętki koła można wymienić od razu (odkręcenie nakrętki, wybicie szpilki, nowa szpilka, dokręcenie) albo zostawić i jechać z ryzykiem; napisy w VR (i napis nad naprawianym autem) nie są już do góry nogami; po zjeździe uszkodzonym autem lista prac otwiera się sama, okno pit stopu gry jest w boksie schowane, a mechanicy gry nie blokują rozpoczęcia pracy.
 - **0.17.0**: tankowanie z kanistra wyścigowego prosto do wlewu; skrypt sam znajduje okrągły wlew w modelu auta (np. Supercars Gen3, AMG GT3), a gdy go nie ma, dokłada gniazdo na boku; mechanik stawia kanister na ziemi przed laniem i po nim; kamera pokazuje wlew.
 - **0.16.0**: listę prac można zmienić w trakcie naprawy i ułożyć już w alei serwisowej; awarie silnika i skrzyni nie używają już funkcji, które unieważniają okrążenie; z daleka mechanik ma lekki model (ok. 6 tys. trójkątów zamiast 60 tys.).
 - **0.15.3**: mechanik jest przy aucie od pierwszej chwili (wcześniej startował z początku układu toru i biegł do boksu); kółko myszy przewija listę prac.
