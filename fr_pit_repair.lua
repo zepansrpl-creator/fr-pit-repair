@@ -337,7 +337,7 @@ L.TEXT = {
     laneAsk = 'Aleja serwisowa: wybierz prace już teraz', laneOpen = '{K}: otwórz listę prac', laneTitle = 'Lista prac, zaczniesz w boksie', laneStart = 'Gotowe, schowaj listę', laneGo = '{K}: gotowe, schowaj listę', laneBtn = 'Gotowe, schowaj listę', laneKept = 'Lista zapisana, zatwierdzisz ją w boksie', laneReady = 'Lista z alei serwisowej, wystarczy zatwierdzić', kDown = 'krzyżak w dół',
     w0 = 'lewy przód', w1 = 'prawy przód', w2 = 'lewy tył', w3 = 'prawy tył', s0 = 'lewa strona', s1 = 'prawa strona',
     z0 = 'przód', z1 = 'tył', z2 = 'lewy bok', z3 = 'prawy bok', zengine = 'silnik',
-    ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', cross = 'Dobry moment, ale nie na krzyż: koło trzyma słabiej', again = 'Popraw tę śrubę: od %d do %d Nm', pickNext = 'Wybierz następną śrubę', besideNut = 'Wybierz śrubę naprzeciwko', torqueBlind = 'Trzymaj {K}: od %d do %d Nm', lEASY = 'łatwy', lNORMAL = 'normalny', lHARD = 'trudny', lEXPERT = 'ekspert', strip = 'Zerwany gwint!', done = 'Naprawa skończona: %s',
+    ok = 'Dobrze: %d Nm', loose = 'Za luźno: %d Nm', cross = 'Dobry moment, ale nie na krzyż: koło trzyma słabiej', again = 'Popraw tę śrubę: od %d do %d Nm', pickNext = 'Wybierz następną śrubę', besideNut = 'Wybierz śrubę naprzeciwko', torqueBlind = 'Trzymaj {K}: od %d do %d Nm', lEASY = 'łatwy', lNORMAL = 'normalny', lHARD = 'trudny', lEXPERT = 'ekspert', strip = 'Zerwany gwint!', tornOff = 'Zerwany gwint: odkręć nakrętkę', tornStud = 'Wybij starą szpilkę', tornNew = 'Włóż nową szpilkę', tornCentre = 'Załóż nową nakrętkę', tornLeave = 'Zostaw zerwaną nakrętkę', leaveHint = '{K}: zostaw tak i jedź z ryzykiem', tornLeft = 'Zostawione: koło trzyma słabiej', nutFirst = 'Najpierw dokończ nakrętki', done = 'Naprawa skończona: %s',
     crash = 'Uszkodzenia: %s. Zjedź do boksu.', wobble = 'Koło jest luźne, zjedź do boksu!', lost = 'Koło odpadło!',
     pitBusy = 'Poczekaj, aż mechanicy skończą',
     service = 'Boks: opony, paliwo, naprawa', serviceAct = 'Przytrzymaj {K}, żeby otworzyć listę prac', menu = 'Co robisz w boksie?',
@@ -397,7 +397,7 @@ L.TEXT = {
     laneAsk = 'Pit lane: choose your jobs now', laneOpen = '{K}: open the job list', laneTitle = 'Job list, you start in the box', laneStart = 'Done, hide the list', laneGo = '{K}: done, hide the list', laneBtn = 'Done, hide the list', laneKept = 'List saved, confirm it in the box', laneReady = 'List from the pit lane, just confirm it', kDown = 'D-pad down',
     w0 = 'front left', w1 = 'front right', w2 = 'rear left', w3 = 'rear right', s0 = 'left side', s1 = 'right side',
     z0 = 'front', z1 = 'rear', z2 = 'left side', z3 = 'right side', zengine = 'engine',
-    ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', cross = 'Right torque, wrong order: the wheel holds less', again = 'Redo this bolt: %d to %d Nm', pickNext = 'Pick the next bolt', besideNut = 'Pick the opposite nut', torqueBlind = 'Hold {K}: %d to %d Nm', lEASY = 'easy', lNORMAL = 'normal', lHARD = 'hard', lEXPERT = 'expert', strip = 'Stripped thread!', done = 'Repair finished: %s',
+    ok = 'Good: %d Nm', loose = 'Too loose: %d Nm', cross = 'Right torque, wrong order: the wheel holds less', again = 'Redo this bolt: %d to %d Nm', pickNext = 'Pick the next bolt', besideNut = 'Pick the opposite nut', torqueBlind = 'Hold {K}: %d to %d Nm', lEASY = 'easy', lNORMAL = 'normal', lHARD = 'hard', lEXPERT = 'expert', strip = 'Stripped thread!', tornOff = 'Stripped thread: undo the nut', tornStud = 'Knock the old stud out', tornNew = 'Fit a new stud', tornCentre = 'Fit a new nut', tornLeave = 'Leave the stripped nut', leaveHint = '{K}: leave it and take the risk', tornLeft = 'Left as it is: the wheel holds less', nutFirst = 'Finish the nuts first', done = 'Repair finished: %s',
     crash = 'Damage: %s. Head for the pits.', wobble = 'Loose wheel, come to the pits!', lost = 'You lost a wheel!',
     pitBusy = 'Wait for the crew to finish',
     service = 'Pit box: tyres, fuel, repairs', serviceAct = 'Hold {K} to open the job list', menu = 'What are you doing in the pits?',
@@ -554,7 +554,7 @@ function L.buildSteps(D, cfg, plan, hasPart, strip, compound)
         add('jackIn', 'wheel', i, 'tap', 1)
         add('jackUp', 'wheel', i, 'pump', 1)
       end
-      if not off and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 1.5) end
+      if not off and strip and strip[i] > 0 then add('nutSwap', 'wheel', i, 'hold', math.min(cfg.NUTS, strip[i]), 3.8) end
       if off and not D.lost[i] then
         add('nutsOff', 'wheel', i, 'hold', cfg.NUTS, cfg.NUTS == 1 and 1.2 or 0.6)
         add('wheelOff', 'wheel', i, 'tap', 1)
@@ -4049,8 +4049,11 @@ function F.plan(st, t, act, prog, jk, own)
       j.x, j.z, j.look = math.max(math.abs(h.x), math.abs(p.x) + 0.6) * s + s * 0.42, h.z, vec3(p.x, p.y, h.z)
     elseif id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap' or id == 'armOff' or id == 'armOn' or id:find('^ball') or id == 'rodOff' or id == 'rodOn' or id == 'discOff' or id == 'discOn' or id == 'toe' then
       local nuts = id == 'nutsOff' or id == 'nutsOn' or id == 'nutSwap'
-      j.tool = nuts and F.hubs().n == 1 and 'gun' or id == 'nutsOn' and 'torque' or 'wrench'
+      if st.tornNow and st.tornNow > 1 then grab(t + vec3(s * 0.12, -0.11, 0.07), t + vec3(s * 0.12, -0.12, -0.08)) -- dłonie pod szpilką, żeby było ją widać
+      else
+      j.tool = nuts and F.hubs().n == 1 and 'gun' or st.tornNow and 'wrench' or id == 'nutsOn' and 'torque' or 'wrench'
       j.nut, j.n = t, vec3(s, 0, 0)
+      end
     elseif id == 'rodOut' or id == 'rodIn' or id == 'discOut' or id == 'discIn' then grab(t + vec3(0, 0, 0.1), t - vec3(0, 0, 0.1)); key = id:sub(1, id:find('[OI]') - 1) .. st.idx .. (id:find('Out') and 'Old' or 'New')
     elseif id:find('^bear') then local r = act and math.sin(now * 9) * 0.03 or 0; grab(t + vec3(s * (0.05 + r), 0.05, 0.05), t + vec3(s * (0.05 + r), -0.05, -0.05))
     elseif id == 'armOut' or id == 'armIn' then grab(t + vec3(0, 0, 0.12), t - vec3(0, 0, 0.12)); key = id == 'armOut' and 'armOld' .. st.idx or 'armNew' .. st.idx
@@ -4348,7 +4351,7 @@ function F.frame(dt)
       if f then
         keep.me = true
         local t = R.targets[R.sel]
-        R.step.tapeNow = t.tape
+        R.step.tapeNow, R.step.tornNow = t.tape, t.torn
         R.step.nose = R.step.at == 'zone' and R.step.idx == 0 and F.nose() ~= nil
         local ok, err = pcall(function() F.update(f, F.plan(R.step, t.p, R.started, t.prog, J, true), dt, sim.isVRConnected) end)
         if not ok then F.trouble('me', err) end
@@ -4429,14 +4432,14 @@ function F.project(p)
   end
 end
 
-function F.color(i, t) return t.done and (t.bad and RED or GREEN) or i == R.sel and YELLOW or t.tape and rgbm(0.5, 0.75, 1, 1) or WHITE end
+function F.color(i, t) return t.done and (t.bad and RED or GREEN) or t.torn and RED or i == R.sel and YELLOW or t.tape and rgbm(0.5, 0.75, 1, 1) or WHITE end
 
 function F.dot(x, y, r, i, t)
   ui.drawCircleFilled(vec2(x, y), r + 3, rgbm(0.05, 0.05, 0.06, 0.9), 24)
   ui.drawCircle(vec2(x, y), r, F.color(i, t), 24, i == R.sel and 5 or 3)
   if t.prog > 0 then
     local c = t.bad and RED or GREEN
-    if R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
+    if t.torn or t.leave then c = t.torn and RED or WHITE elseif R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED end
     ui.drawCircleFilled(vec2(x, y), (r - 4) * math.sqrt(math.min(1, t.prog)), c, 24)
   end
   F.spots[#F.spots + 1] = { x = x, y = y, r = r + 6, i = i }
@@ -4563,6 +4566,7 @@ function enterStep(i)
   end
   F.enter(R.step)
   R.targets = makeTargets(R.step)
+  if R.step.id == 'nutSwap' then for _, t in ipairs(R.targets) do t.torn = 1 end end
   if R.step.id == 'jackUp' and J.up then R.targets[1].count, R.targets[1].prog = cfg.JACK_PUMPS, cfg.JACK_PUMPS / cfg.JACK_PUMPS_HIGH end -- wisi nisko, dopompowujemy
   if R.step.id == 'toe' then Q.toeStart(R.step) end
   R.sel, R.needRelease, R.started = 1, true, false
@@ -4671,7 +4675,7 @@ function N.edit(before, plan)
         changed = true
         if g == cur then
           local touched = false
-          for _, t in ipairs(R.targets) do if R.step.kind ~= 'tap' and not R.step.id:find('^jack') and (t.done or (t.prog or 0) > 0.15 or (t.nm or 0) > 0) then touched = true end end
+          for _, t in ipairs(R.targets) do if R.step.kind ~= 'tap' and not R.step.id:find('^jack') and (t.done or t.torn and t.torn > 1 or (t.prog or 0) > 0.15 or (t.nm or 0) > 0) then touched = true end end
           here = L.resume({ unpack(R.steps, g.first, g.last) }, R.i - g.first, touched, b[k] or {}, g.at == 'wheel' and D.lost[g.idx])
           for n = 1, #here do add[n] = here[n] end
           lift = (g.at == 'wheel' or g.at == 'under') and g.idx % 2 or nil
@@ -4833,6 +4837,7 @@ local function finishStep()
     R.poor = R.bad > 0 -- byle jak dokręcone koło nie trafia do tabeli
     R.jobEnd = now
   end
+  if st.id == 'nutsOn' or st.id == 'nutSwap' then F.nutClear() end
   showStep(st)
   if not R.remote then applyStep(st, R.bad, R.torn) end
   if st.only then nextGroup(); return end
@@ -4928,10 +4933,108 @@ function N.onTask(sender, d)
   end
 end
 
-local function completeTarget(t)
+-- Zerwany gwint: t.torn = 1 odkręcanie nakrętki, 2 wybijanie szpilki, 3 nowa szpilka; potem zwykłe dokręcanie
+F.TORN = { secs = 2.2, hits = 2 }
+function F.kind(t) -- co robi się teraz z tą śrubą
+  if t.leave then return 'tap' end
+  if t.tape or t.torn == 1 then return 'hold' end
+  return t.torn and 'tap' or R.step.kind
+end
+
+function F.leaveSpot() -- dodatkowy punkt „zostaw”, dopóki jest zerwana nakrętka
+  local torn, at = false, nil
+  for i, t in ipairs(R.targets) do if t.leave then at = i elseif t.torn then torn = true end end
+  if torn and not at and R.step.id == 'nutsOn' then
+    local p, s, w = wheelLocal(R.step.idx)
+    R.targets[#R.targets + 1] = { p = p + vec3(s * (w / 2 + 0.02), -0.17, 0), prog = 0, tape = true, leave = true }
+  elseif at and not torn then
+    table.remove(R.targets, at)
+    if R.sel >= at then R.sel = firstOpen(1) or 1 end
+  end
+end
+
+function F.nutParts(i) -- co widać na piaście przy wymianie
+  local t = R.targets[i]
+  local key = 'torn' .. i
+  local want = t.torn or t.renewed and 4 or nil
+  local w = loose[key]
+  if w and w.stage ~= want then dropLoose(key); w = nil end
+  if not want then return end
+  local _, s = wheelLocal(R.step.idx)
+  local centre = R.step.n == 1
+  local x = vec3(s, 0, 0)
+  if not w then
+    w = { nodes = {}, t = 0, dir = 0, stage = want, hub = world(t.p), out = carDir(s, 0, 0), d = want == 3 and 0.045 or 0 }
+    loose[key] = w
+    local m = getPart(R.step.idx).main[1]
+    if not m then return end
+    local size, long = centre and 0.036 or 0.0125, centre and 0.04 or 0.018
+    local rust, old, steel = rgbm(0.23, 0.12, 0.07, 1), rgbm(0.1, 0.09, 0.085, 1), rgbm(0.75, 0.77, 0.8, 1)
+    local function put(a, profile, color, sides) local v, n = L.lathe(a, x, profile, sides); addShape(w, 'nut', m, v, n, color) end
+    local function nut(color) put(t.p - x * long, { { 0, size * 0.55 }, { 0, size }, { long, size }, { long, size * 0.55 } }, color, 6) end
+    if want == 1 then nut(rust)
+    elseif want == 4 then
+      if not centre then put(t.p - x * 0.03, { { 0, 0.0062 }, { 0.044, 0.0062 }, { 0.046, 0 } }, steel, 10) end
+      w.nut = #w.nodes + 1
+      nut(steel)
+    elseif centre then nut(steel)
+    elseif want == 2 then
+      local v, n = L.tubes({ { t.p - x * 0.03, t.p + x * 0.004, t.p + x * 0.02 + vec3(0, -0.006, 0.003) } }, 0.0062)
+      addShape(w, 'nut', m, v, n, old)
+    else put(t.p - x * 0.03, { { 0, 0.0062 }, { 0.044, 0.0062 }, { 0.046, 0 } }, steel, 10) end
+  end
+  local far, turn = 0, 0
+  if want == 1 then far, turn = 0.045 * t.prog, -16 * t.prog
+  elseif want == 2 then far = 0.022 * (t.hits or 0)
+  elseif want == 3 then far = 0.045
+  else local k = math.min(1, (t.nm or 0) / L.NM_LOOSE); far, turn = 0.022 * (1 - k), 9 * k end
+  w.d = w.d + (far - w.d) * 0.35
+  for k, n in ipairs(w.nodes) do
+    local moves = want ~= 4 or k == w.nut
+    local m = moves and mat4x4.translation(w.hub * -1):mul(mat4x4.rotation(turn, w.out)):mul(mat4x4.translation(w.hub + w.out * w.d)) or mat4x4.translation(vec3())
+    n.node:getTransformationRaw():set(n.base:mul(m))
+  end
+end
+
+function F.nutClear()
+  local ids = {}
+  for id in pairs(loose) do if tostring(id):find('^torn') then ids[#ids + 1] = id end end
+  for _, id in ipairs(ids) do dropLoose(id) end
+end
+
+local completeTarget
+function F.tornNext(t) -- skończony jeden ruch przy zerwanej nakrętce
+  R.needRelease, R.started = true, false
+  if t.torn == 1 then
+    S.play('off', world(t.p))
+    t.torn, t.prog, t.hits = R.step.n == 1 and 3 or 2, 0, 0
+  elseif t.torn == 2 then
+    t.hits = (t.hits or 0) + 1
+    t.prog = t.hits / F.TORN.hits
+    S.play('on', world(t.p))
+    if t.hits >= F.TORN.hits then t.torn, t.prog = 3, 0 end
+  else
+    S.play('on', world(t.p))
+    t.torn, t.prog, t.nm, t.renewed = nil, 0, 0, true
+    if R.step.id == 'nutSwap' then completeTarget(t) end
+  end
+end
+
+function F.tornLeave() -- kierowca jedzie z zerwanym gwintem
+  for _, t in ipairs(R.targets) do if t.torn then t.torn, t.done, t.bad, t.prog = nil, true, 'strip', 1 end end
+  F.leaveSpot()
+  R.needRelease, R.started = true, false
+  say(T('tornLeft'), 3, RED)
+  local nextSel = firstOpen(R.sel)
+  if not nextSel then return true end
+  R.sel = nextSel
+end
+
+function completeTarget(t)
   t.done, t.prog = true, 1
   R.needRelease = true
   if sim.isVRConnected and I.hand then ac.setVRHandVibration(I.hand, 0, 0.4, 0.06) end
+  if t.leave then if F.tornLeave() then finishStep() end; return end
   if t.tape then finishTape(); return end
   if R.step.kind == 'torque' then S.play(t.bad == 'strip' and 'strip' or 'click', world(t.p)) elseif R.step.kind == 'hold' then S.play('click', world(t.p), 0.7) end
   if R.step.id == 'nutsOn' then R.lastNut = R.sel end
@@ -4945,7 +5048,7 @@ function N.besideNut(i) -- śruba obok ostatnio dokręconej, a koło dokręca si
   if not L.level.cross or not R or R.step.id ~= 'nutsOn' then return false end
   local done = {}
   for k, t in ipairs(R.targets) do done[k] = t.done end
-  return L.wrongOrder(i, R.lastNut, #R.targets, done)
+  return L.wrongOrder(i, R.lastNut, #R.targets - (R.targets[#R.targets].leave and 1 or 0), done)
 end
 
 -- Wybór śruby myszą, wzrokiem albo dłonią
@@ -5037,14 +5140,22 @@ local function updateRepair(dt, hold) -- hold: otwarta lista prac, więc ręce k
   local act = I.act
   local boost
   boost, R.helper = N.boost()
-  if I.tape and R.step.tape then
+  if R.step.id == 'nutsOn' or R.step.id == 'nutSwap' then
+    F.leaveSpot()
+    for i, x in ipairs(R.targets) do if not x.leave then F.nutParts(i) end end
+  end
+  if I.tape and (R.step.tape or R.targets[#R.targets].leave) then
     for i, t in ipairs(R.targets) do if t.tape then R.sel = i; act = true end end
   end
 
   if not I.quit then
     local tap = R.quit > 0 and R.quit < 0.5 and not R.quitHeld
     R.quit, R.quitHeld = 0, false
-    if (tap or dev == 'vr' and I.down) and not R.remote then openMenu('edit'); return end
+    if (tap or dev == 'vr' and I.down) and not R.remote then
+      if R.step.id == 'nutsOn' then for _, t in ipairs(R.targets) do if t.torn or t.bad == 'strip' then say(T('nutFirst'), 2, YELLOW); return end end end
+      openMenu('edit')
+      return
+    end
   elseif not R.quitHeld then
     R.quit = R.quit + dt
     if R.quit > 0.8 then
@@ -5071,7 +5182,7 @@ local function updateRepair(dt, hold) -- hold: otwarta lista prac, więc ręce k
   end
 
   local t = R.targets[R.sel]
-  local kind = t.tape and 'hold' or R.step.kind
+  local kind = F.kind(t)
   L.scale = R.step.scale or 1
   if kind == 'wait' then return end
   if t.done then if not act then R.needRelease = false end; return end -- czeka na wybór następnej śruby
@@ -5080,7 +5191,14 @@ local function updateRepair(dt, hold) -- hold: otwarta lista prac, więc ręce k
     if kind ~= 'pump' then return end
     act = false
   elseif kind == 'pump' then R.needRelease = false end
-  if kind == 'tap' then
+  if t.torn == 1 then
+    if act and not R.started then S.play('strip', world(t.p), 0.5) end -- zatarty gwint zgrzyta
+    R.started = act
+    if act then t.prog = t.prog + dt * boost / F.TORN.secs end
+    if t.prog >= 1 then F.tornNext(t) end
+  elseif t.torn then
+    if act then F.tornNext(t) end
+  elseif kind == 'tap' then
     if act then completeTarget(t) end
   elseif kind == 'pump' then
     local pumps = N.pumps(R.step)
@@ -5148,6 +5266,13 @@ local function updateRepair(dt, hold) -- hold: otwarta lista prac, więc ręce k
         t.nm, t.prog, R.needRelease = 0, 0, true
         S.play('strip', world(t.p), 0.6)
         if R.step.glue then say(T('glueBad'), 2.5, RED) else say(T('again', L.nm(L.NM_OK), L.nm(L.NM_OVER)), 2.5, RED) end
+        return
+      end
+      if s == 'strip' and R.step.id == 'nutsOn' then -- kierowca decyduje: wymienia od razu albo zostawia
+        S.play('strip', world(t.p))
+        t.torn, t.prog, t.nm, t.renewed, R.needRelease = 1, 0, 0, nil, true
+        note = nil -- na ekranie jest teraz wybór: wymienić albo zostawić
+        F.leaveSpot()
         return
       end
       if s == 'ok' and N.besideNut(R.sel) then s = 'cross' end
@@ -6337,7 +6462,7 @@ end
 
 local function currentPrompt()
   local t = R.targets[R.sel]
-  local kind = t.tape and 'hold' or R.step.kind
+  local kind = F.kind(t)
   if R.needRelease and I.act and kind ~= 'pump' and kind ~= 'wait' then return T('letGo'), WHITE end
   if kind == 'pump' and t.count == N.pumps(R.step) then return T('jackUp') .. '...', GREEN end
   if kind == 'wait' then
@@ -6468,7 +6593,7 @@ local function drawPanel(o, k)
   local done, total = 0, 0
   for _, x in ipairs(R.targets) do if not x.tape then total = total + 1; if x.done then done = done + 1 end end end
   local where = st.at == 'under' and ' · ' .. T('under') or st.at == 'look' and ' · ' .. T('w' .. ({ 0, 1, 3, 2 })[R.sel]) or st.at == 'toe' and ' · ' .. T('w' .. st.idx) or st.at ~= 'wheel' and st.at ~= 'zone' and '' or ' · ' .. T(st.id:find('^jack') and 's' .. st.idx % 2 or (st.at == 'wheel' and 'w' or 'z') .. st.idx)
-  local head = (t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or Q.title(st)) .. where .. (total > 1 and st.kind ~= 'toe' and string.format('  %d/%d', done, total) or '')
+  local head = (t.leave and T('tornLeave') or t.torn and T(({ 'tornOff', 'tornStud', st.n == 1 and 'tornCentre' or 'tornNew' })[t.torn]) or t.tape and T('tape') or st.id == 'wheelOn' and (st.tyre and T('wheelOnNew', tyreName(st.tyre)) or T('wheelOnOld')) or Q.title(st)) .. where .. (total > 1 and st.kind ~= 'toe' and string.format('  %d/%d', done, total) or '')
   if st.id == 'fuel' then head = head .. string.format('  %.1f / %d L', R.added, st.litres) end
   put(head, math.min(24, 24 * 560 / ui.measureDWriteText(head, 24 * k).x * k), 24, 16, WHITE, k, o)
   local mate
@@ -6498,12 +6623,13 @@ local function drawPanel(o, k)
     bar(24 + w * 0.55, 108, 3, 22, YELLOW, k, o); bar(24 + w - 3, 108, 3, 22, GREEN, k, o)
     bar(24, 112, w * math.min(1, R.oil or (R.remote and 0.3 or D.oil)), 14, rgbm(0.8, 0.55, 0.15, 1), k, o)
     put(T('oilMin'), 16, 24 + w * 0.55 + 8, 132, GREY, k, o); put(T('oilMax'), 16, 24 + w - 40, 132, GREY, k, o)
-  elseif st.kind == 'torque' and not t.tape then
+  elseif st.kind == 'torque' and not t.tape and not t.torn then
     if not L.level.blind or st.glue then bar(24 + w * L.NM_OK / L.NM_MAX, 112, w * (L.NM_OVER - L.NM_OK) / L.NM_MAX, 14, rgbm(0.35, 0.9, 0.5, 0.55), k, o) end
     bar(24, 116, w * math.min(1, t.prog), 6, WHITE, k, o)
   else bar(24, 112, w * math.min(1, t.prog), 14, GREEN, k, o) end
 
   if note and now < note.till and st.kind ~= 'toe' and st.kind ~= 'oil' then put(note.text, math.min(20, 20 * (PW - 48) / math.max(1, ui.measureDWriteText(note.text, 20 * k).x / k)), 24, 134, note.color, k, o)
+  elseif R.targets[#R.targets].leave then putKey(T('leaveHint'), dev == 'vr' and T('tornLeave') or dev == 'wheel' and keyName('move') or keyName('tape'), 18, 24, 136, GREY, k, o)
   elseif st.tape then putKey(T('tapeHint'), dev == 'vr' and T('tape') or keyName('tape'), 18, 24, 136, GREY, k, o) end
 
   local x = 24
@@ -6686,7 +6812,7 @@ function script.update(dt)
   I.tapeHeld = I.tape
   if R then
     local t = R.targets[R.sel]
-    S.loop('me', R.started and L.loopSound(R.step.id, t.tape) or nil, world(t.p))
+    S.loop('me', R.started and L.loopSound(t.torn and 'nutsOff' or R.step.id, t.tape and not t.leave) or nil, world(t.p))
   else
     if not N.working then S.loop('me', nil) end
     driveEffects(dt)
@@ -6731,12 +6857,12 @@ function script.draw3D()
       local dir = (eye - p):normalize()
       local sel = i == R.sel
       local size = (R.step.n and R.step.n > 1 and not t.tape and 0.022 or 0.04) * (sel and 1.35 or 1)
-      local ring = t.done and (t.bad and RED or GREEN) or sel and YELLOW or t.tape and rgbm(0.5, 0.75, 1, 0.9) or rgbm(1, 1, 1, 0.8)
+      local ring = t.done and (t.bad and RED or GREEN) or t.torn and RED or sel and YELLOW or t.tape and rgbm(0.5, 0.75, 1, 0.9) or rgbm(1, 1, 1, 0.8)
       render.circle(p, dir, size, ring, nil, true)
       render.circle(p + dir * 0.001, dir, size * 0.74, rgbm(0.05, 0.05, 0.06, 0.95), nil, true)
       if t.prog > 0 then
         local c = GREEN
-        if R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED
+        if t.torn or t.leave then c = t.torn and RED or WHITE elseif R.step.kind == 'torque' and not t.done then c = (L.level.blind and not R.step.glue or t.nm < L.NM_OK) and WHITE or t.nm <= L.NM_OVER and GREEN or RED
         elseif t.bad then c = RED end
         render.circle(p + dir * 0.002, dir, size * 0.7 * math.sqrt(math.min(1, t.prog)), c, nil, true)
       end

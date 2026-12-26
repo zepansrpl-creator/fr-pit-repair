@@ -258,7 +258,9 @@ local function robot(set, nm, each)
     for _, k in ipairs({ 'Odkręć nakrętki', 'Zdejmij koło', 'Wyjmij krzywy wahacz', 'Załóż nowy wahacz', 'Dokręć nakrętki', 'Zdejmij część', 'Przykręć nową część', 'Wymień uszkodzoną część' }) do if s:find(k, 1, true) then seen[k] = true end end
     if each and each() then return true end
     beat = beat + 1
-    if s:find('Co robisz w boksie', 1, true) then on = not on
+    if nm then E.keys.t = s:find('zostaw tak', 1, true) and beat % 10 < 4 or nil end -- automat z podanym momentem zostawia zerwane
+    if nm and s:find('zostaw tak', 1, true) then on = false
+    elseif s:find('Co robisz w boksie', 1, true) then on = not on
     elseif s:find('Pompuj', 1, true) then on = beat % 12 < 6
     elseif s:find('Puść ', 1, true) then on = false
     elseif s:find('PUŚĆ', 1, true) and not nm then on = false
@@ -267,7 +269,7 @@ local function robot(set, nm, each)
     set(on)
     return s:find('Naprawa skończona', 1, true) ~= nil or (E.sim.isVRConnected and calls('msg') > 0)
   end)
-  set(false)
+  set(false); if nm then E.keys.t = nil end
   return seen
 end
 
@@ -375,7 +377,7 @@ for _, nm in ipairs({ 60, 140 }) do
   boot(); crash(0, 0.5); park(); robot(function(v) E.keys.sp = v end, nm); run(4); check('od razu nie pyta drugi raz', not shown('luźne koło'))
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh, E.car.speedMs = false, false, 100, 28; run(12); check('ostrzeżenie o kole', shown('Koło jest luźne'))
   park(); check('proponuje dokręcenie', shown('luźne koło (prawy przód)')); E.calls = {}; E.vis = {}; start(); run(0.1)
-  check('właściwy krok ' .. nm, shown(nm > 130 and 'Wymień zerwane nakrętki' or 'Dokręć nakrętki')); robot(function(v) E.keys.sp = v end); run(2)
+  check('właściwy krok ' .. nm, shown(nm > 130 and 'Zerwany gwint: odkręć nakrętkę' or 'Dokręć nakrętki')); robot(function(v) E.keys.sp = v end); run(2)
   check('bez resetu i bez zdejmowania', calls('reset') == 0 and E.vis.RIM_RF ~= false)
   E.car.isInPit, E.car.isInPitlane, E.car.speedKmh = false, false, 100; run(80); check('koło już trzyma', calls('blowTyres') == 0 and not shown('Koło jest luźne'))
 end
@@ -993,9 +995,10 @@ do -- zmiana listy w trakcie pracy, tak jak robi to kierowca
   begin({}, { susp = 0.5 }); top(); press('sp'); till('Odkręć nakrętki'); press('bk'); toRow('Wahacz: prawy przód'); press('r'); toRow('Koło: prawy przód'); for _ = 1, 4 do if MARK():find('zostaw stare') then break end press('r') end; press('t'); check('zostaje opuszczenie auta', shown('Opuść auto') and not shown('nakrętki')); robot(function(v) E.keys.sp = v end); run(2); check('auto na ziemi, koniec', E.lift < 0.01 and shown('Naprawa skończona'))
 end
 do -- kierowca, który ciągle zmienia zdanie: naprawa zawsze się kończy, auto stoi na ziemi i nic nie wisi
+  local all = 0
   for try = 1, 30 do
     math.randomseed(try); local lv = ({ 'LATWY', 'NORMALNY', 'TRUDNY' })[try % 3 + 1]
-    boot({ jack = true, open = try % 4 == 0, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1, DIAGNOSTICS = try % 5 == 0 and 'KOMPUTER' or 'LATWA', DIFFICULTY = lv, FAULT_CHANCE = 0 } }); E.car.isOpenWheeler = try % 4 == 0; E.car.rpm, E.car.turboCount = 0, 1; run(0.2)
+    boot({ jack = true, open = try % 4 == 0, cfg = { FAULTS = 'WSZYSTKO', TEST_MODE = 1, DIAGNOSTICS = try % 5 == 0 and 'KOMPUTER' or 'LATWA', DIFFICULTY = lv, FAULT_CHANCE = 0 } }); E.car.isOpenWheeler = try % 4 == 0; E.car.rpm, E.car.turboCount = 0, 1; run(0.2); math.randomseed(try * 7919) -- start skryptu ustawia losowość według zegara
     for _, id in ipairs({ 'coil', 'plugs', 'sump', 'rod', 'brake', 'lights', 'radiator', 'filter' }) do if math.random() < 0.5 then E.click = L.TEXT.PL['n_' .. id]; E.panel(); E.click = nil end end
     E.car.suspensionDamage[1], E.car.damage[0] = math.random() < 0.5 and 0.5 or 0, math.random() < 0.5 and 60 or 0; run(0.8); park(); key(1, 0.7); press('t')
     local edits, beat, ended, last, stuck = 0, 0, false, nil, 0
@@ -1019,8 +1022,23 @@ do -- kierowca, który ciągle zmienia zdanie: naprawa zawsze się kończy, auto
     end
     run(500, f); E.keys.sp, E.keys.r, E.keys.t = nil, nil, nil; run(3); local hid, hang = '', 0
     for name, v in pairs(E.vis) do if v == false then hid = hid .. ' ' .. name end end; for _, c in ipairs(E.copies) do if not c.dead then hang = hang + 1 end end
-    check('ciągłe zmiany ' .. try .. ': zmian ' .. edits .. ', koniec ' .. tostring(ended) .. ', lift ' .. string.format('%.3f', E.lift) .. ', schowane' .. hid .. ', luzem ' .. hang .. ' | ' .. table.concat(E.text, '|'):sub(1, 120), ended and edits > 0 and E.lift < 0.01 and hid == '' and hang == 0)
+    check('ciągłe zmiany ' .. try .. ': zmian ' .. edits .. ', koniec ' .. tostring(ended) .. ', lift ' .. string.format('%.3f', E.lift) .. ', schowane' .. hid .. ', luzem ' .. hang .. ' | ' .. table.concat(E.text, '|'):sub(1, 120), ended and E.lift < 0.01 and hid == '' and hang == 0); all = all + edits
   end
+  check('zmian było dużo: ' .. all, all > 60)
+end
+do -- zerwany gwint nakrętki koła: wymiana od razu albo jazda z ryzykiem
+  local function top() for _ = 1, 25 do press('u'); if shown('1/') then break end end end
+  local function prepare(o) boot(o); park(); open(); toRow('Koło: lewy przód'); press('r'); top(); press('sp'); robot(function(v) E.keys.sp = v end, nil, function() return shown('Dokręć nakrętki') end); E.keys.sp = nil; run(0.2) end
+  local function overdo() E.keys.sp = true; run(3); E.keys.sp = nil; run(0.1) end
+  local function torn() local n = 0; for _, c in ipairs(E.copies) do if not c.dead and c.id:find('_nut_') then n = n + 1 end end return n end
+  prepare(); overdo(); check('zerwana: decyzja', shown('Zerwany gwint: odkręć nakrętkę') and shown('zostaw tak i jedź z ryzykiem')); check('zerwana: widać nakrętkę', torn() == 1)
+  press('bk'); check('zerwana: listy nie zmienia się w połowie', shown('Najpierw dokończ nakrętki') and not shown('Zmień listę'))
+  E.keys.sp = true; run(1.5); check('zerwana: idzie ciężko', shown('Zerwany gwint: odkręć')); run(1); E.keys.sp = nil; run(0.1); check('zerwana: szpilka', shown('Wybij starą szpilkę')); press('sp'); check('dwa uderzenia', shown('Wybij starą')); press('sp'); check('nowa szpilka', shown('Włóż nową szpilkę')); press('sp'); check('i znowu dokręcanie', shown('Dokręć nakrętki') and shown('0/5') and not shown('zostaw tak')); check('nowa szpilka i nakrętka', torn() == 2)
+  local t0 = E.t; robot(function(v) E.keys.sp = v end); run(2); check('po wymianie koło trzyma', shown('Naprawa skończona') and torn() == 0); E.car.isInPit = false; E.car.speedKmh, E.car.speedMs = 100, 28; run(80); check('i nie odpada', E.vis.RIM_LF ~= false); 
+  prepare(); overdo(); press('t'); check('zostawiona: praca idzie dalej', shown('1/5') and shown('Dokręć nakrętki')); overdo(); press('t'); check('druga zostawiona', shown('2/5'))
+  robot(function(v) E.keys.sp = v end); run(2); check('koniec z zerwanymi', shown('Naprawa skończona')); key(1, 0.7); check('na liście do poprawy', shown('dokręć')); top(); press('sp'); E.keys.sp = nil; robot(function(v) E.keys.sp = v end, nil, function() return shown('Zerwany gwint: odkręć nakrętkę') end); E.keys.sp = nil; check('później: te same ruchy', shown('Zerwany gwint: odkręć nakrętkę') and shown('0/2') and not shown('zostaw tak'))
+  robot(function(v) E.keys.sp = v end); run(2); check('później naprawione', shown('Naprawa skończona')); key(1, 0.7); check('nic do poprawy', not shown('dokręć'))
+  prepare({ cfg = { NUTS = 1 } }); overdo(); E.keys.sp = true; run(2.6); E.keys.sp = nil; run(0.1); check('centralna: od razu nowa nakrętka', shown('Załóż nową nakrętkę'))
 end
 do -- wlew paliwa odczytany z modelu
   local function disc(cx, cy, cz, n, rad, sides, part)

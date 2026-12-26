@@ -287,6 +287,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **Następna wersja (jeszcze niewydana)**: zerwany gwint nakrętki koła można wymienić od razu (odkręcenie nakrętki, wybicie szpilki, nowa szpilka, dokręcenie) albo zostawić i jechać z ryzykiem.
 - **0.17.0**: tankowanie z kanistra wyścigowego prosto do wlewu; skrypt sam znajduje okrągły wlew w modelu auta (np. Supercars Gen3, AMG GT3), a gdy go nie ma, dokłada gniazdo na boku; mechanik stawia kanister na ziemi przed laniem i po nim; kamera pokazuje wlew.
 - **0.16.0**: listę prac można zmienić w trakcie naprawy i ułożyć już w alei serwisowej; awarie silnika i skrzyni nie używają już funkcji, które unieważniają okrążenie; z daleka mechanik ma lekki model (ok. 6 tys. trójkątów zamiast 60 tys.).
 - **0.15.3**: mechanik jest przy aucie od pierwszej chwili (wcześniej startował z początku układu toru i biegł do boksu); kółko myszy przewija listę prac.
