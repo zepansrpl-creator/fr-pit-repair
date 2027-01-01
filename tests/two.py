@@ -207,5 +207,31 @@ for lap in range(1, 24):
     before = [len(p.r.globals().LOG) for p in P]; run(P, .1)
     for p, n in zip(P, before): p.got += [(lap, str(p.r.globals().LOG[q]).split('fault: ')[1]) for q in range(n + 1, len(p.r.globals().LOG) + 1) if 'fault: ' in str(p.r.globals().LOG[q])]
 check('ten sam plan: %s' % a.got, len(a.got) >= 3 and a.got == b.got == c.got)
+# 10. setup ręczny: kolega widzi, że zmieniam setup, ale może wziąć tylko naprawy
+GAME = """game=function() E.setup={}; for _,x in ipairs({{'SPRING_RATE_LF',44,37,58},{'CAMBER_LF',-17,-38,8},{'CAMBER_RR',-10,-22,15},{'ARB_FRONT',2,0,4}}) do E.setup[#E.setup+1]={name=x[1],label=x[1],value=x[2],min=x[3],max=x[4],step=1,displayMultiplier=1,units='',visible=true,readOnly=false} end
+  ac.getSetupSpinners=function() local r={}; for i,x in ipairs(E.setup) do local c={}; for k,v in pairs(x) do c[k]=v end; r[i]=c end return r end; E.sim.currentSessionTime=60000; E.sim.isInMainMenu=true end"""
+o = '{jack=true,cfg={MANUAL_SETUP=1},%s}' % GAME
+P = world(2, {0: o, 1: o}); a, b = P; run(P, 1.5)
+for p in P: p.r.execute('E.sim.isInMainMenu=false')
+run(P, 1.5)
+for p in P: p.r.execute('E.car.speedKmh,E.car.speedMs=60,16')
+run(P, 1); b.r.execute('E.car.speedKmh,E.car.speedMs,E.car.isInPitlane=0,0,true'); a.r.execute('E.car.damage[0]=60; park()'); run(P, 2.2)
+a.r.execute("E.sim.isInMainMenu=true"); run(P, .5); a.r.execute("E.setup[1].value=51; E.setup[2].value=-20; E.setup[4].value=3"); run(P, .5); a.r.execute("E.sim.isInMainMenu=false"); run(P, 1.7)
+check('lista z setupem: ' + a.text()[:120], a.has('Setup: lewy przód') and a.has('Setup: pod autem')); press(P, a, 't'); run(P, 1); txt = pick(P, b, '')
+check('kolega: tylko zderzak: ' + txt[:160], 'Nadwozie: przód' in txt and 'etup' not in txt and 'pod autem' not in txt and 'lewy przód' not in txt); press(P, b, 'sp'); run(P, 1); check('kolega przy zderzaku', b.has('Odkręć uszkodzoną część'))
+sa, sb, told = {}, {}, set()
+def tune():
+    s = a.text()
+    if 'jest ' in s and 'ma być' in s: # podziałka: kręcić, aż wartość się zgodzi
+        x = s.split('jest ')[1]; same = x.split(',')[0] == x.split('ma być ')[1].split(' |')[0]; sa['eq'] = sa.get('eq', 0) + 1 if same else 0
+        a.key('sp', 'Puść' not in s and ('Zablokuj' in s or sa['eq'] < 8))
+    elif 'Naciskaj' in s: sa['n'] = sa.get('n', 0) + 1; a.key('sp', sa['n'] % 8 < 4)
+    else: robot(a, sa)
+    robot(b, sb)
+    for w in b.text().split(' | '):
+        if 'Maciej' in w: told.add(w)
+check('setup i zderzak we dwóch: ' + a.text()[:80], run(P, 120, lambda: a.has('Naprawa skończona'), each=tune)); a.key('sp', False); b.key('sp', False); run(P, 3)
+A = a.r.globals().E; check('kolega widział, że zmieniam setup: %s' % sorted(told), any('zmienia setup' in x for x in told)); check('zderzak cały, auto wolne', A.car.damage[0] == 0 and A.lift < .005 and not a.has('Setup zmieniony'))
+check('nic nie leży po setupie', all(all(x.dead for x in p.r.globals().E.copies.values()) for p in P)); check('u kolegi setup bez zmian', not b.has('Setup zmieniony'))
 for q in Player.all: check('bez błędów mechanika', not any('failed' in str(x) for x in q.r.globals().LOG.values()))
 print(ok, 'OK,', bad, 'błędów'); sys.exit(bad > 0)

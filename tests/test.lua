@@ -220,6 +220,7 @@ local function boot(opt)
       E.panel = function() if E.main then E.main() end; if E.testOn and E.testOn() then E.test() end end end,
     availableSpace = function() return vec2(300, 300) end, childWindow = function(_, s, f) assert(s.x); f() end }
   script = {}; os.preciseClock = function() return E.t end
+  if opt.game then opt.game() end -- dodatki do atrapy gry, zanim wczyta się skrypt
   dofile('fr_pit_repair.lua')
   local set = opt.cfg or {}
   E.welcome('', { get = function(_, _, k, d) if set[k] ~= nil then return set[k] end if k == 'LANGUAGE' then return 'PL' end if k == 'USE_JACK' and not opt.jack then return 0 end return d end })
@@ -914,11 +915,11 @@ if DRAW then local function shot2(n) DRAW('new', n); local a, b, c = ui.dwriteDr
   boot(); friend('FR'); park(); run(13); work.time = nil; E.net.status.cb(E.others[1], work); E.net.jobs.cb(E.others[1], { list = 'W1*10W2.10Z0.-0S0.-0' }); run(0.1); shot2('h3'); key(1, 0.7); press('d'); shot2('h4') end
 do -- zmiana zdania w trakcie: po każdym kroku i dowolnej nowej liście auto da się złożyć, a wybrane prace są zrobione
   math.randomseed(7)
-  local OFF = { ballOff = 'ball', armOff = 'arm', rodOff = 'rod', discOff = 'disc', bearOff = 'bear', bayOff = 'p', underOff = 'p', boltsOff = 'z', wingOff = 'w', smallOff = 'p', sealOff = 'g', hoodOff = 'hb', nutsOff = 'nuts' }
-  local ON = { ballOn = 'ball', armOn = 'arm', rodOn = 'rod', discOn = 'disc', bearOn = 'bear', bayOn = 'p', underOn = 'p', boltsOn = 'z', wingOn = 'w', smallOn = 'p', glassPress = 'g', hoodOn = 'hb', nutsOn = 'nuts' }
-  local OUT = { armOut = 'arm', rodOut = 'rod', discOut = 'disc', bayOut = 'p', underOut = 'p', partOff = 'z', wingOut = 'w', glassOut = 'g', hoodUp = 'hb', wheelOff = 'nuts' }
-  local IN = { armIn = 'arm', rodIn = 'rod', discIn = 'disc', bayIn = 'p', underIn = 'p', partOn = 'z', wingIn = 'w', glassIn = 'g', hoodDown = 'hb', wheelOn = 'nuts', panel = 'z' }
-  local function doStep(w, s, first)
+  local OFF = { ballOff = 'ball', armOff = 'arm', rodOff = 'rod', discOff = 'disc', bearOff = 'bear', bayOff = 'p', underOff = 'p', boltsOff = 'z', wingOff = 'w', smallOff = 'p', sealOff = 'g', hoodOff = 'hb', nutsOff = 'nuts', springOff = 'spring', setOff = 'p' }
+  local ON = { ballOn = 'ball', armOn = 'arm', rodOn = 'rod', discOn = 'disc', bearOn = 'bear', bayOn = 'p', underOn = 'p', boltsOn = 'z', wingOn = 'w', smallOn = 'p', glassPress = 'g', hoodOn = 'hb', nutsOn = 'nuts', springOn = 'spring', setOn = 'p' }
+  local OUT = { armOut = 'arm', rodOut = 'rod', discOut = 'disc', bayOut = 'p', underOut = 'p', partOff = 'z', wingOut = 'w', glassOut = 'g', hoodUp = 'hb', wheelOff = 'nuts', springOut = 'spring' }
+  local IN = { armIn = 'arm', rodIn = 'rod', discIn = 'disc', bayIn = 'p', underIn = 'p', partOn = 'z', wingIn = 'w', glassIn = 'g', hoodDown = 'hb', wheelOn = 'nuts', panel = 'z', springIn = 'spring', setDo = 'p' }
+  local function doStep(w, s)
     local function k(n) return n == 'p' and s.part or n end
     local jack = s.at == 'wheel' or s.at == 'under'
     if s.id == 'jackIn' then assert(not w.jack, 'jackIn'); w.jack = 'in' elseif s.id == 'jackUp' then assert(w.jack == 'in', 'jackUp'); w.jack = 'up' elseif s.id == 'jackDown' then assert(w.jack == 'up' and w.nuts == nil and not w.stand, 'jackDown'); w.jack = nil
@@ -928,16 +929,20 @@ do -- zmiana zdania w trakcie: po każdym kroku i dowolnej nowej liście auto da
     if s.at == 'engine' and s.part and not w.nohood then assert(w.hb == 'out', 'maska zamknięta: ' .. s.id) end
     if s.part == 'plugs' and s.id ~= 'bayCheck' then assert(w.coil == 'out', 'świece pod cewkami') end
     if s.at == 'wheel' and (OFF[s.id] or IN[s.id] or ON[s.id] or OUT[s.id]) and not s.id:find('^nuts') and not s.id:find('^wheel') then assert(w.nuts == 'out', 'koło przeszkadza ' .. s.id) end
-    local n = OFF[s.id]; if n then n = k(n); assert(w[n] == nil or first and (n == 'nuts' or w.touch == n), s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'loose' end
-    n = OUT[s.id]; if n then n = k(n); assert(w[n] == 'loose' or n == 'hb' and w[n] ~= 'out' or n == 'nuts' and w[n] == 'in', s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'out' end
-    n = IN[s.id]; if n then n = k(n); assert(w[n] == 'out' or s.id == 'panel' and w[n] == 'loose', s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'in'; if n == 'hb' and not w.open then w.hb = nil end; if s.back then w['old' .. n] = true else w['old' .. n] = nil end end
-    n = ON[s.id]; if n then n = k(n); assert(w[n] == 'in' or w[n] == 'loose' and (s.back or n == 'nuts' or n == 'bear' or n == 'ball' or n == 'hb' or s.at == 'small') or n == 'nuts' and s.tight, s.id .. ' gdy ' .. tostring(w[n])); w[n] = nil end
+    local n = OFF[s.id]; if n then n = k(n); assert(w[n] == nil or w[n] == 'half' or w[n] == 'inhalf', s.id .. ' gdy ' .. tostring(w[n])); w[n] = w[n] == 'inhalf' and 'in' or 'loose' end
+    n = OUT[s.id]; if n then n = k(n); assert(w[n] == 'loose' or n == 'hb' and (not w.open and w[n] ~= 'out' or w[n] == 'in') or n == 'nuts' and w[n] == 'in' or s.rev and w[n] == 'in', s.id .. ' gdy ' .. tostring(w[n])); w[n] = 'out' end
+    n = IN[s.id]; if n then n = k(n); assert(w[n] == 'out' or (s.id == 'panel' or s.id == 'setDo') and w[n] == 'loose' or s.id == 'setDo' and w[n] == 'in', s.id .. ' gdy ' .. tostring(w[n])); w[n] = s.back and 'loose' or 'in'; if n == 'hb' and not w.open then w.hb = nil end; if s.back then w['old' .. n] = true else w['old' .. n] = nil end end
+    n = ON[s.id]; if n then n = k(n); assert(w[n] == 'in' or w[n] == 'half' or w[n] == 'inhalf' or w[n] == 'loose' and (s.back or n == 'nuts' or n == 'bear' or n == 'ball' or n == 'hb' or s.at == 'small') or n == 'nuts' and s.tight, s.id .. ' gdy ' .. tostring(w[n])); w[n] = nil end
+    if s.back and (s.id == 'glassIn' or s.id == 'sealOn' and w.g ~= 'out') then w.g = 'half' end -- stara szyba przyklejona, jeszcze nie dociśnięta
+    if s.id == 'height' then assert(w.nuts == 'out' and w.spring == nil, 'wysokość przy kole albo luźnym amortyzatorze') end
     if s.fix and not s.back then w.fixed[s.fix] = true end
+    if s.sets and not s.back then for _, c in ipairs(s.sets) do w.value[c.name] = c.to end end
     if s.id == 'armOn' and not s.back then w.fixed.arm = true end
     if s.id == 'wheelOn' and s.tyre then w.fixed.tyre = s.tyre end
   end
   local function pick(t, p) for _, id in ipairs(t) do if math.random() < 0.4 then p[id] = true end end end
-  local function plan(kind)
+  local TUNE = { wheel = { 'SPRING_RATE_LF', 'PACKER_RANGE_LF', 'ROD_LENGTH_LF' }, under = { 'ARB_FRONT', 'ARB_REAR', 'DIFF_POWER', 'DIFF_COAST', 'GEAR_3' } }
+  local function plan(kind, w)
     local p = { wheel = {}, arm = {}, zone = {}, fuel = 0, bay = {}, under = {}, small = {}, toe = {}, on = { [0] = {}, {}, {}, {} } }
     if kind == 'wheel' then if math.random() < 0.5 then p.wheel[0] = math.random() < 0.2 and 'tight' or math.random(0, 1) end; p.arm[0] = math.random() < 0.4; pick(L.WHEELS, p.on[0])
     elseif kind == 'engine' then for _, id in ipairs({ 'coil', 'plugs', 'filter', 'radiator', 'oil' }) do local r = math.random(); if r < 0.35 then p.bay[id] = 'new' elseif r < 0.5 and id ~= 'oil' then p.bay[id] = 'check' end end; p.engine = math.random() < 0.15
@@ -945,31 +950,56 @@ do -- zmiana zdania w trakcie: po każdym kroku i dowolnej nowej liście auto da
     elseif kind == 'zone' then p.zone[0] = math.random() < 0.5
     elseif kind == 'wing' then p.wing = math.random() < 0.5 elseif kind == 'glass' then p.glass = math.random() < 0.5
     elseif kind == 'small' then p.small.lights = math.random() < 0.5 or nil elseif kind == 'fuel' then p.fuel = math.random(0, 2) * 10 end
+    for _, x in ipairs({ p.bay, p.under, p.small, p.on[0] }) do for id in pairs(x) do if w.fixed[id] then x[id] = nil end end end -- naprawione znika z listy
+    if w.fixed.arm then p.arm[0] = nil end
+    if TUNE[kind] then
+      local list = {}
+      for _, name in ipairs(TUNE[kind]) do if math.random() < 0.5 then w.menu[name] = math.random(1, 3) end; list[#list + 1] = { name = name, value = w.menu[name], step = 1 } end
+      p.setup = L.byPlace(L.changes(w.value, list))
+    end
     return p
   end
   local cfg0 = L.readConfig(function(k, d) return d end)
-  local n, bad, why = 0, 0, {}
-  for _, kind in ipairs({ 'wheel', 'engine', 'under', 'zone', 'wing', 'glass', 'small', 'fuel' }) do for try = 1, 1500 do
+  local n, bad, why, most = 0, 0, {}, 0
+  for _, kind in ipairs({ 'wheel', 'engine', 'under', 'zone', 'wing', 'glass', 'small', 'fuel' }) do for try = 1, FUZZ or 2500 do
     local open, D = math.random() < 0.3 and kind ~= 'under', L.newDamage(); cfg0.OPEN = open
+    local w = { fixed = {}, open = open, value = {}, menu = {} }
+    for _, name in ipairs(TUNE[kind] or {}) do w.value[name], w.menu[name] = 2, 2 end
     local build = function(p) local r = {}; for _, s in ipairs(L.buildSteps(D, cfg0, p, nil, { [0] = 0, 0, 0, 0 }, 0)) do if s.at ~= 'toe' then r[#r + 1] = s end end return r end
-    local old, new = build(plan(kind)), build(plan(kind))
+    local old, past, told = build(plan(kind, w)), nil, {}
+    local function l(x) local r = {}; for i, s in ipairs(x) do r[i] = s.id .. (s.part and ':' .. s.part or '') .. (s.back and '<' or '') .. (s.rev and '^' or '') end return table.concat(r, ' ') end
     if #old > 0 then
-      local d = math.random(0, #old - 1); local touched = math.random() < 0.5 and not old[d + 1].id:find('^jack') and old[d + 1].kind ~= 'tap'
-      local w = { fixed = {}, open = open }
+      local new, edits, pos, begun = old, math.random(1, 4), 0, false; most = math.max(most, edits)
       local ok, e = pcall(function()
-        for q = 1, d do doStep(w, old[q]) end
-        if touched and OFF[old[d + 1].id] then doStep(w, old[d + 1]); w.touch = OFF[old[d + 1].id]; w.touch = w.touch == 'p' and old[d + 1].part or w.touch elseif touched and ON[old[d + 1].id] == 'nuts' then w.nuts = w.nuts or 'in' end
-        local c = L.resume(old, d, touched, new, false)
-        if #c == 0 and (kind == 'wheel' or kind == 'under') then w.jack = nil end
-        for k, s in ipairs(c) do doStep(w, s, true) end
-        for k, v in pairs(w) do if k ~= 'fixed' and k ~= 'open' and k ~= 'touch' and k:sub(1, 3) ~= 'old' then error('zostało ' .. k .. '=' .. tostring(v)) end end
+        for _ = 1, edits do -- kierowca zmienia zdanie nawet cztery razy z rzędu, także od razu po poprzedniej zmianie
+          if #old == 0 then break end
+          local d = math.random() < 0.3 and pos or math.random(pos, #old - 1); local at = old[d + 1]; local touched = d == pos and begun or math.random() < 0.5 and not at.id:find('^jack') and at.kind ~= 'tap'
+          for q = pos + 1, d do doStep(w, old[q]) end
+          if touched then
+            local x = OFF[at.id] or ON[at.id]; x = x == 'p' and at.part or x
+            if x then w[x] = (w[x] == 'in' or w[x] == 'inhalf') and 'inhalf' or 'half' elseif at.id == 'sealOn' and w.g == 'loose' then w.g = 'half' end -- śruby odkręcone albo dokręcone do połowy
+          end
+          new = build(plan(kind, w)); told[#told + 1] = d .. (touched and '+' or '') .. ' ' .. l(old) .. '\n    chce ' .. l(new)
+          local left = build(L.planLeft({ unpack(old, d + 1) }, open))
+          if L.sameJob(left, new) then pos, begun = d, touched -- lista bez zmian: praca idzie dalej
+          else
+            local c, trail = L.resume(old, d, touched, new, false, past)
+            if #c == 0 and (kind == 'wheel' or kind == 'under') then w.jack = nil end
+            old, past, pos, begun = c, trail, 0, false
+          end
+        end
+        told[#told + 1] = l(old)
+        for q = pos + 1, #old do doStep(w, old[q]) end
+        for k, v in pairs(w) do if k ~= 'fixed' and k ~= 'open' and k ~= 'value' and k ~= 'menu' and k:sub(1, 3) ~= 'old' then error('zostało ' .. k .. '=' .. tostring(v)) end end
         for _, s in ipairs(new) do if s.fix and s.fix ~= 'check' and not w.fixed[s.fix] then error('nie zrobiono ' .. s.fix) end; if s.id == 'armOn' and not w.fixed.arm then error('wahacz') end; if s.tyre and w.fixed.tyre ~= s.tyre then error('opona') end end
+        for name, v in pairs(w.menu) do if w.value[name] ~= v then error('setup inny niż w menu') end end
       end)
       n = n + 1
       if not ok then bad = bad + 1; local key = kind .. ': ' .. tostring(e):gsub('^.-:%d+: ', ''); why[key] = (why[key] or 0) + 1
-        if why[key] == 1 then local function l(t) local r = {}; for i, s in ipairs(t) do r[i] = s.id .. (s.part and ':' .. s.part or '') .. (s.back and '<' or '') end return table.concat(r, ' ') end; print(key .. '\n  old ' .. d .. (touched and '+' or '') .. ' ' .. l(old) .. '\n  new ' .. l(new) .. '\n  c   ' .. l(select(2, pcall(L.resume, old, d, touched, new, false)))) end end
+        if why[key] == 1 then print(key .. '\n  ' .. table.concat(told, '\n  ')) end end
     end
   end end
+  check('najwięcej zmian z rzędu', most == 4)
   check('zmiana listy w dowolnej chwili: ' .. bad .. ' z ' .. n, bad == 0 and n > 5000)
 end
 do -- zmiana listy w trakcie pracy, tak jak robi to kierowca

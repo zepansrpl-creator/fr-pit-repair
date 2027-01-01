@@ -1,4 +1,4 @@
-# FR Pit Repair 0.18.0 (wersja testowa)
+# FR Pit Repair 0.19.0 (wersja testowa)
 
 Skrypt online CSP do Assetto Corsa. Po kraksie kierowca zjeżdża do swojego boksu i sam naprawia auto: odkręca, wymienia i dokręca części. Na ekranie, a w VR na panelu obok auta, cały czas widać, co teraz nacisnąć.
 
@@ -38,6 +38,23 @@ W trakcie pracy można zmienić zdanie: krótkie naciśnięcie `Backspace` (pad 
 Strzałki góra/dół wybierają wiersz, lewo/prawo zmieniają wartość. Na kierownicy wiersz wybierają „Poprzednia” i „Następna”, a wartość zmienia „Akcja”. W VR patrzysz na wiersz albo używasz gałki.
 
 Przy każdej pozycji jest szacowany czas, a przy „Zacznij” suma. Gdy zostawiasz uszkodzenie, lista mówi, jaki będzie skutek.
+
+## Ręczny setup (opcja)
+
+`MANUAL_SETUP = 1` włącza tryb, w którym kierowca wczytuje setup raz, a potem każdą zmianę robi sam przy aucie.
+
+1. Do pierwszego wyjazdu z boksu setup wczytuje się i ustawia w menu gry jak zwykle. Kto wyjechał bez wczytania pliku, może go wczytać raz później.
+2. Później nową wartość wybiera się w menu gry, a auto stoi zablokowane w boksie, dopóki zmiana nie zostanie zrobiona ręcznie. Po wyjściu z menu lista prac otwiera się sama.
+3. Cofnięcie wartości w menu zwalnia auto od razu. Wczytanie drugiego pliku oznacza zrobienie wszystkich różnic ręcznie.
+
+- **Przy kole na ziemi**: ciśnienie, pochylenie, zbieżność, amortyzatory (kliki).
+- **Przy zdjętym kole**: sprężyna, wysokość zawieszenia, ograniczniki skoku.
+- **Od spodu**: stabilizatory, dyferencjał, przełożenia.
+- **Na końcu**: skrzydła, pokrętła w kabinie, ustawienia z laptopa.
+
+Kręcenie: przytrzymaj „Pracę”, aż wskazówka wejdzie w zielone pole, puść i zablokuj nakrętką. Na `TRUDNY` kierunek wybiera kierowca, na `EKSPERT` nie ma zielonego pola.
+
+Paliwo i opony się nie liczą, mają własne pozycje na liście. Pokrętła zmieniane w kokpicie w czasie jazdy są wolne. Zmiana na polach startowych daje ostrzeżenie, a bez cofnięcia start z boksu. Powrót na serwer w tej samej sesji nie daje nowego wczytania. Prace przy setupie robi tylko właściciel auta.
 
 ## Poziomy trudności
 
@@ -214,6 +231,8 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 | `GLASS_MIN` | `40` | od jakiego uszkodzenia przodu pęka szyba, gdy gra nie podaje jej stanu |
 | `LANE_LIST` | `1` | `1` = listę prac można ułożyć już w alei serwisowej |
 | `MANUAL_PIT` | `1` | `1` = mechanicy gry nie tankują i nie zmieniają opon; to, co kierowca zaznaczy w oknie pit stopu gry (opony, paliwo), samo zaznacza się na liście prac |
+| `MANUAL_SETUP` | `0` | `1` = setup można wczytać raz, potem każdą zmianę kierowca robi ręcznie przy aucie |
+| `SETUP_FREE` | puste | pozycje, które dalej wolno zmieniać w menu, np. `PRESSURE_*, FRONT_BIAS` |
 | `MECHANIC_URL` | adres `crew_v2.zip` | skąd gra pobiera model mechanika |
 | `FUEL_LPS` | `3` | litry na sekundę przy tankowaniu |
 | `FUEL_SIDE` | `R` | strona wlewu: `L` albo `R` |
@@ -232,7 +251,7 @@ Dokręcanie nakrętek koła: trzymaj i puść na zielonym (100-130 Nm na poziomi
 
 Bez rozbijania auta: stań w swoim boksie i użyj przycisków testowych w panelu sterowania.
 
-- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.18.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
+- [ ] W Lua Debug jest „Server Script” z wpisem `[FRPR] v0.19.0 loaded`, a pod nim `settings: TEST_MODE 1, FAULTS ...`.
 - [ ] Po „Rozbij przód” w boksie pojawia się „Przytrzymaj SPACJA”.
 - [ ] Kamera wychodzi z auta, a punkty leżą na kole i na zderzaku.
 - [ ] Podnośnik wjeżdża pod auto, przy pompowaniu auto się unosi, wisi spokojnie i miękko opada.
@@ -273,8 +292,12 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 - [ ] Skrzynia: zacięcie, bieg, który nie wchodzi, i wyskakujący bieg; czy okrążenie zostaje ważne.
 - [ ] Wyciek: plamy widać na asfalcie, a auto z tyłu się na nich ślizga.
 
+- [ ] `MANUAL_SETUP = 1`: po zmianie w menu gry lista otwiera się sama, auto stoi do końca pracy, a potem jedzie.
+- [ ] `MANUAL_SETUP = 1`: późne wczytanie pliku jest wolne dokładnie raz (w logu `setup file loaded`).
+
 ## Znane ograniczenia
 
+- Ręczny setup: gra pozwala skryptowi tylko czytać wartości, dlatego wybiera się je w menu gry, a przy aucie wykonuje pracę. Ciśnienia i skrzydła ustawione w oknie pit stopu gry może nadal zmienić obsługa z gry.
 - Awarie silnika i skrzyni używają tylko funkcji, które według opisu CSP nie unieważniają okrążenia. W grze trzeba to jeszcze potwierdzić, tak samo jak siłę przerywania (w logu jest wpis `power cut`).
 - Wahacz jest dorobiony przez skrypt (prosty kształt), bo większość modeli nie ma go osobno.
 - Drzwi i boki mają jeden krok „Wymień uszkodzoną część” i nie schodzą z auta.
@@ -287,6 +310,7 @@ Gdy coś nie działa, przydadzą się `Dokumenty\Assetto Corsa\logs\custom_shade
 
 ## Zmiany
 
+- **0.19.0**: opcjonalny ręczny setup (`MANUAL_SETUP`, `SETUP_FREE`); kilka zmian listy z rzędu w trakcie pracy nie każe już odkręcać koła, które leży obok auta; krótkie komunikaty widać także przy panelu w boksie.
 - **0.18.0**: zerwany gwint nakrętki koła można wymienić od razu (odkręcenie nakrętki, wybicie szpilki, nowa szpilka, dokręcenie) albo zostawić i jechać z ryzykiem; napisy w VR (i napis nad naprawianym autem) nie są już do góry nogami; po zjeździe uszkodzonym autem lista prac otwiera się sama, okno pit stopu gry jest w boksie schowane, a mechanicy gry nie blokują rozpoczęcia pracy.
 - **0.17.0**: tankowanie z kanistra wyścigowego prosto do wlewu; skrypt sam znajduje okrągły wlew w modelu auta (np. Supercars Gen3, AMG GT3), a gdy go nie ma, dokłada gniazdo na boku; mechanik stawia kanister na ziemi przed laniem i po nim; kamera pokazuje wlew.
 - **0.16.0**: listę prac można zmienić w trakcie naprawy i ułożyć już w alei serwisowej; awarie silnika i skrzyni nie używają już funkcji, które unieważniają okrążenie; z daleka mechanik ma lekki model (ok. 6 tys. trójkątów zamiast 60 tys.).
